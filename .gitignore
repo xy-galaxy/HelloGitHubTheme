@@ -1,0 +1,20 @@
+# 运行时生成的数据缓存（服务端首次启动会自动抓取）
+data/
+
+# 抓取脚本缓存/进度/临时文件
+scripts/.tree.json
+scripts/.jd.json
+scripts/.sample.md
+scripts/.body.tmp
+scripts/.hdr.tmp
+scripts/.fetch.tmp
+scripts/.imgtest.webp
+scripts/.t.webp
+scripts/stats_progress.json
+
+# Python 缓存
+__pycache__/
+*.pyc
+
+# WorkBuddy 工作区数据
+.workbuddy/
