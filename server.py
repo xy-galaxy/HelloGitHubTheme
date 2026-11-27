@@ -15,7 +15,7 @@
 说明:
     - 页面首次部署没有 data/offline.js 时会自动回退在线 GitHub 加载（前端已有逻辑），
       本服务在后台抓完后，浏览器刷新即走本地缓存。
-    - 日常数据更新交给 crontab（见 deploy/crontab.example），本服务的手动接口用于临时触发。
+    - 日常数据更新交给 crontab（见 scripts/crontab.example），本服务的手动接口用于临时触发。
 """
 import argparse
 import json
