@@ -1290,7 +1290,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!Be('imgview').clas
 $('theme').addEventListener('click',()=>{const dark=document.documentElement.classList.toggle('dark');updateThemeText();render();if(calMode)$('calInline').innerHTML=calHtml();localStorage.setItem('hg-theme',dark?'dark':'light')});
 $('lang').addEventListener('click',()=>{lang=lang==='zh'?'en':'zh';applyLang()});
 $('home').addEventListener('click',e=>{e.preventDefault();cat='';issue='';jump=0;curIssue=MAXI;$('q').value='';$('jump').value=MAXI;saveView();apply();progScroll(0)});
-let lastY=window.scrollY,hy=0,targetHy=0,raf=null,progUntil=0;
+let ref=window.scrollY,hidTop=false,hy=0,targetHy=0,raf=null,progUntil=0;
 const MAXH=62,GAP_END=120;
 /* 程序化跳转（筛选/翻期/排序等）标记：这类 scroll 不控制 header 显隐，只有用户真实滚动才控制 */
 function progScroll(top){progUntil=performance.now()+200;window.scrollTo(0,top);if(top<=4)setTarget(0)}
@@ -1306,16 +1306,19 @@ function tick(){
 }
 function setTarget(v){targetHy=Math.max(0,Math.min(MAXH,v));if(!raf)raf=requestAnimationFrame(tick)}
 window.addEventListener('scroll',()=>{
-  const y=window.scrollY,delta=y-lastY,prog=performance.now()<progUntil;
+  const y=window.scrollY,prog=performance.now()<progUntil;
   $('totop').classList.toggle('show',y>400);
   applyVars();
   scrollToIssueCard();
-  if(y<=4)setTarget(0);   /* 只要到了最顶部，无论怎么到顶都展示顶部栏 */
-  else if(!prog){
-    if(delta>2)setTarget(targetHy+delta*1.15);
-    else if(delta<-2)setTarget(targetHy+delta*1.3);
+  if(prog){ref=y;return}   /* 程序化跳转（筛选/翻期等）不参与显隐，基准点跟随 */
+  if(y<=4){hidTop=false;setTarget(0);ref=y}   /* 回到顶部恒显示 */
+  else{
+    const dy=y-ref;
+    if(!hidTop){
+      if(dy>=360){hidTop=true;setTarget(MAXH);ref=y}   /* 向下净滚约 2 个卡片高度才隐藏 */
+      else if(dy<0)ref=y;                              /* 上滚时基准点跟随，重新累计 */
+    }else if(-dy>=180){hidTop=false;setTarget(0);ref=y} /* 上滚约 1 个卡片高度即恢复 */
   }
-  lastY=y;
 });
 applyVars();
 $('totop').addEventListener('click',()=>progScroll(0));
