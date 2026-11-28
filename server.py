@@ -1616,10 +1616,10 @@ html.dark .meta .stat.star{color:#e0b45c}
     if(toTop)toTop.classList.toggle('show',y>240);
     if(y<=8){want=false}
     else if(!hid){
-      if(dy>=360)want=true;        /* 显示中：向下净滚约 2 个卡片高度才隐藏 */
+      if(dy>=540)want=true;        /* 显示中：向下净滚约 3 个卡片高度才隐藏 */
       else if(dy<0)ref=y;          /* 上滚时基准点跟随，重新累计向下距离 */
     }else if(dy>0){ref=y}          /* 隐藏中：下滚基准跟随，回滚量始终从当前最低点起算 */
-    else if(-dy>=180){want=false}  /* 隐藏中：从最低点回滚约 1 个卡片高度即恢复 */
+    else if(-dy>=360){want=false}  /* 隐藏中：从最低点回滚约 2 个卡片高度即恢复 */
     if(want!==hid){
       hid=want;ref=y;root.classList.toggle('hd',hid);
       if(hid&&menu&&!menu.hidden)openMenu(false);
@@ -1863,10 +1863,10 @@ html.hd .side{top:22px}
     var y=window.pageYOffset,dy=y-ref,want=hidHd;
     if(y<=8){want=false}
     else if(!hidHd){
-      if(dy>=360)want=true;        /* 显示中：向下净滚约 2 个卡片高度才隐藏 */
+      if(dy>=540)want=true;        /* 显示中：向下净滚约 3 个卡片高度才隐藏 */
       else if(dy<0)ref=y;          /* 上滚时基准点跟随，重新累计向下距离 */
     }else if(dy>0){ref=y}          /* 隐藏中：下滚基准跟随，回滚量始终从当前最低点起算 */
-    else if(-dy>=180){want=false}  /* 隐藏中：从最低点回滚约 1 个卡片高度即恢复 */
+    else if(-dy>=360){want=false}  /* 隐藏中：从最低点回滚约 2 个卡片高度即恢复 */
     if(want!==hidHd){hidHd=want;ref=y;rootEl.classList.toggle('hd',hidHd)}
   },{passive:true});
   // 返回顶部
