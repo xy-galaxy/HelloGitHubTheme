@@ -64,7 +64,7 @@ RE_MD = re.compile(r'^content/(en/)?HelloGitHub(\d+)\.md$')
 
 # 图标参数：真实图标压缩缓存(256x256 WebP q78，高分屏(150%缩放)下 86px 卡片仍清晰) + 失败 URL 的 identicon 兜底
 ICON_SIZE, ICON_QUALITY = 256, 78
-ICON_WORKERS = 16         # 图标下载并发数
+ICON_WORKERS = int(os.environ.get('ICON_WORKERS', '32'))   # 图标下载并发数，可用环境变量覆盖
 # identicon 兜底色板(色相)：与官方站兜底风格一致的舒适色系，按哈希选取
 ICON_HUES = (174, 205, 140, 45, 18, 330, 268, 96)
 # 与 projects.html 一致的解析规则：提取每个项目条目的首图 URL
@@ -279,21 +279,27 @@ def icon_sources(u):
         else:
             q = (q + '&' if q else '') + 's=64'
         urls.append(m.group(1) + '?' + q)
-    urls.append(u)
     rm = RE_RAW_URL.match(u)
     if rm:
         o, r_, b, p = rm.groups()
         variants = [(o, r_, b)]
         if (o, r_, b) == ('521xueweihan', 'img', 'master'):
             variants.append((o, 'img5', 'main'))   # 新期数图片迁移到 img5/main
+        # jsdelivr 系镜像排最前（国内直连 raw.githubusercontent.com 极慢，先耗超时再兜底会拖垮全量抓取），
+        # raw.githubusercontent.com 只作最后兜底；最后才试原始 URL 本身(可能带镜像没有的查询参数)
         for vo, vr, vb in variants:
-            raw_u = 'https://raw.githubusercontent.com/%s/%s/%s/%s' % (vo, vr, vb, p)
-            if raw_u not in urls:
-                urls.append(raw_u)
             for host in ('gcore.jsdelivr.net', 'testingcf.jsdelivr.net'):
                 mu = 'https://%s/gh/%s/%s@%s/%s' % (host, vo, vr, vb, p)
                 if mu not in urls:
                     urls.append(mu)
+        for vo, vr, vb in variants:
+            raw_u = 'https://raw.githubusercontent.com/%s/%s/%s/%s' % (vo, vr, vb, p)
+            if raw_u not in urls:
+                urls.append(raw_u)
+        if u not in urls:
+            urls.append(u)
+    elif u not in urls:
+        urls.append(u)   # 非仓库图片(如头像、第三方 CDN)：只能直接抓
     return urls
 
 
