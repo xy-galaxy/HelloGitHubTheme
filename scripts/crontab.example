@@ -1,15 +1,19 @@
 # HelloGitHubPro 服务器端定时任务配置示例
 # 用法：crontab -e 把下面内容按需复制进去，把 /path/to 换成实际项目路径
 #
+# ★ 注意：server.py 已内置调度器（默认开启，时间在 /admin 管理界面可配），
+#   使用内置调度器时无需本文件！仅当以 --no-scheduler 启动时才需要 crontab。
+#
 # 注意：脚本用绝对路径调用 python3；日志写入 data/ 目录。
 # 先确认服务器 python3 路径：which python3
 
 SHELL=/bin/bash
 PATH=/usr/local/bin:/usr/bin:/bin
 
-# 1) md 数据同步：每 6 小时刷新一次（自动发现新一期、只下变化文件、重建 offline.js）
-#    --if-stale 5 保证与上次不足 5 小时则跳过，避免重启/重复触发时重复抓取
-0 */6 * * * cd /path/to/HelloGitHubPro && /usr/bin/python3 scripts/fetch_offline.py --if-stale 5 >> data/sync.log 2>&1
+# 1) md 数据同步：每天上午 9 点检查一次（官方每月 28 号左右更新，但实际会漂移到 26~31 号，
+#    甚至月初补发，所以每天查一次才不漏。检查成本极低：未更新时只调 1 次 API + 秒级退出）
+#    --if-stale 20 保证与上次不足 20 小时则跳过，避免重启/重复触发时重复抓取
+0 9 * * * cd /path/to/HelloGitHubPro && /usr/bin/python3 scripts/fetch_offline.py --if-stale 20 >> data/sync.log 2>&1
 
 # 2) Star/Forks 全量抓取：每天凌晨 3 点（约 25~40 分钟，错开 md 同步）
 #    --force 全量重抓，抓完后写回 projects.html 的 GH_STATS 快照

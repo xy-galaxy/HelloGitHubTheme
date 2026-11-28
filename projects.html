@@ -28,6 +28,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='%231e80ff'/><stop offset='1' stop-color='%2361b5ff'/></linearGradient></defs><rect x='2' y='2' width='60' height='60' rx='16' fill='url(%23g)'/><text x='32' y='46' text-anchor='middle' font-family='Arial,sans-serif' font-size='42' font-weight='800' fill='%23fff'>H</text></svg>">
 <!-- 离线数据快照：抓取脚本生成，file:// 下 script 标签可直接加载(不受 fetch CORS 限制)。不存在时自动走网络源 -->
 <script src="data/offline.js" onerror="window.HG_OFFLINE=null"></script>
+<script src="data/sites.js" onerror="window.HG_SITES=window.HG_SITES||{}"></script>
 <script>if('scrollRestoration' in history)history.scrollRestoration='manual';try{if(localStorage.getItem('hg-theme')==='dark')document.documentElement.classList.add('dark')}catch(e){}</script>
 <!-- 部署到正式域名后，把 canonical / og:url 改成静态绝对地址可让不执行 JS 的爬虫也能识别 -->
 <script>(function(){if(!/^https?:$/.test(location.protocol))return;var u=location.href.split('#')[0],c=document.createElement('link');c.rel='canonical';c.href=u;document.head.appendChild(c);var m=document.createElement('meta');m.setAttribute('property','og:url');m.content=u;document.head.appendChild(m)})();</script>
@@ -74,6 +75,9 @@ html.dark ::-webkit-scrollbar-thumb:hover{background:#79808e;background-clip:pad
 .topactions{justify-self:end;display:flex;align-items:center;gap:9px}
 .btn-primary{height:34px;padding:0 15px;background:#1e80ff;border:none;border-radius:8px;color:#fff;cursor:pointer;font-size:13px;font-weight:600;display:flex;align-items:center;gap:7px;white-space:nowrap;text-decoration:none;transition:filter .14s}
 .btn-primary:hover{filter:brightness(1.08)}
+.btn-ghost{height:34px;padding:0 13px;background:var(--primary-soft);border:1px solid transparent;border-radius:8px;color:var(--primary);cursor:pointer;font-size:13px;font-weight:600;display:flex;align-items:center;gap:7px;white-space:nowrap;text-decoration:none;transition:border-color .14s,background .14s}
+.btn-ghost:hover{border-color:var(--primary)}
+.btn-ghost svg{width:16px;height:16px;flex:0 0 16px}
 .tbtn{height:34px;padding:0 12px;background:var(--surface);color:var(--muted);cursor:pointer;font-size:13px;display:flex;align-items:center;gap:6px;transition:all .14s;white-space:nowrap;border:1px solid var(--border);border-radius:8px}
 .tbtn:hover{color:var(--primary);border-color:var(--primary);background:var(--primary-soft)}
 .tbtn svg{opacity:.85}
@@ -93,12 +97,20 @@ html.dark ::-webkit-scrollbar-thumb:hover{background:#79808e;background-clip:pad
 .left .panel+.panel{margin-top:0}
 .panel{background:var(--surface);padding:14px 11px;box-shadow:var(--shadow)}
 .panel+.panel{margin-top:14px}
-.panel-title{font-size:11.5px;font-weight:700;color:var(--faint);letter-spacing:.6px;margin:2px 9px 9px}
+.panel-title{font-size:11.5px;font-weight:700;color:var(--text);letter-spacing:.6px;margin:2px 9px 9px}
 .nav{display:flex;flex-direction:column;gap:2px}
 .nav a{display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:7px;color:var(--muted);font-size:13.5px;cursor:pointer;text-decoration:none;position:relative;transition:all .12s;user-select:none}
 .nav a:hover{background:var(--hover);color:var(--text)}
 .nav a.on{background:var(--primary-soft);color:var(--primary);font-weight:600}
 .nav a.on::before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:3px;border-radius:2px;background:var(--primary)}
+.nav a .cat-ico{--brand:var(--primary);width:18px;height:18px;flex:none;display:flex;align-items:center;justify-content:center;color:var(--muted);transition:color .12s}
+.nav a .cat-ico svg{width:18px;height:18px;display:block;overflow:visible}
+.nav a .cat-ico .bd{fill:var(--soft);transition:fill .12s}
+.nav a .cat-ico .tx{fill:var(--muted);transition:fill .12s}
+.nav a:hover .cat-ico .bd{fill:var(--border)}
+.nav a.on .cat-ico{color:var(--primary)}
+.nav a.on .cat-ico .bd{fill:var(--brand)}
+.nav a.on .cat-ico .tx{fill:#fff}
 .nav a .count{margin-left:auto;font-size:11px;color:var(--faint);font-variant-numeric:tabular-nums}
 .nav a.on .count{color:var(--primary)}
 .issue-bar{display:flex;align-items:center;gap:10px;flex:1;justify-content:flex-start;min-width:0}
@@ -111,28 +123,28 @@ html.dark ::-webkit-scrollbar-thumb:hover{background:#79808e;background-clip:pad
 .ichip.i-open:hover{background:var(--primary-soft)}
 .ichip.on:hover,.ichip.i-open.on:hover{background:var(--primary);border-color:var(--primary);color:#fff}
 .jump-mini{display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:12.5px;color:var(--faint)}
-.jump-mini .stepper{display:flex;align-items:stretch;width:72px;height:30px;box-sizing:border-box;background:var(--surface);border:1px solid var(--border);border-radius:8px;overflow:hidden;transition:border-color .15s}
+.jump-mini .stepper{display:flex;align-items:stretch;width:66px;height:30px;box-sizing:border-box;background:var(--surface);border:1px solid var(--border);border-radius:8px;overflow:hidden;transition:border-color .15s}
 .jump-mini .stepper:hover{border-color:#c6d6ee}
 html.dark .jump-mini .stepper:hover{border-color:#4a5a70}
 .jump-mini .stepper:focus-within,.jump-mini.active .stepper{border-color:var(--primary)}
-.jump-mini .sbtn{flex:0 0 21px;display:flex;align-items:center;justify-content:center;padding:0;border:0;background:transparent;color:var(--muted);cursor:pointer;line-height:1;opacity:0;visibility:hidden;transition:opacity .12s,visibility .12s,background-color .12s,color .12s}
+.jump-mini .sbtn{flex:0 0 20px;display:flex;align-items:center;justify-content:center;padding:0;border:0;background:transparent;color:var(--muted);cursor:pointer;line-height:1;opacity:0;visibility:hidden;transition:opacity .12s,visibility .12s,background-color .12s,color .12s}
 .jump-mini .stepper:focus-within .sbtn:not(:disabled){opacity:1;visibility:visible}
 .jump-mini .stepper:focus-within .sbtn:disabled{opacity:.32;visibility:visible}
 .jump-mini .sbtn:hover:not(:disabled){background:var(--primary-soft);color:var(--primary)}
 .jump-mini .sbtn:disabled{opacity:.32;cursor:default}
-.jump-mini input{flex:1 1 auto;min-width:0;width:auto;height:100%;border:0;outline:none;background:transparent;padding:0;color:var(--text);font-size:12.5px;font-weight:600;text-align:center;font-variant-numeric:tabular-nums;-moz-appearance:textfield;appearance:textfield}
+.jump-mini input{flex:1 1 auto;min-width:0;width:auto;height:100%;border:0;outline:none;background:transparent;padding:0;color:var(--text);font-size:12px;font-weight:600;text-align:center;font-variant-numeric:tabular-nums;-moz-appearance:textfield;appearance:textfield}
 .jump-mini input::placeholder{color:var(--faint);font-size:11px;font-weight:400}
 .jump-mini input::-webkit-inner-spin-button,.jump-mini input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 .jump-mini.active input{color:var(--primary);font-weight:700}
 .sort-mini{position:relative;display:flex;align-items:center;white-space:nowrap;flex:0 0 auto;margin-left:auto}
-.sort-btn{height:30px;width:96px;box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;padding:0 9px;background:var(--surface);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:12.5px;cursor:pointer;outline:none;transition:border-color .15s}
+.sort-btn{height:30px;width:88px;box-sizing:border-box;display:inline-flex;align-items:center;gap:5px;padding:0 8px;background:var(--surface);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:12px;cursor:pointer;outline:none;transition:border-color .15s}
 .sort-btn:hover{border-color:#c6d6ee}
 html.dark .sort-btn:hover{border-color:#4a5a70}
 .sort-btn[aria-expanded="true"]{border-color:var(--primary)}
 .sort-btn .ico{width:13px;height:13px;color:var(--muted);flex:0 0 13px}
 .sort-btn .caret{width:9px;height:9px;margin-left:auto;color:var(--faint);transition:transform .18s}
 .sort-btn[aria-expanded="true"] .caret{transform:rotate(180deg)}
-.sort-menu{position:absolute;top:calc(100% + 7px);left:0;width:96px;box-sizing:border-box;padding:5px;background:var(--surface);border:1px solid var(--border);border-radius:11px;box-shadow:0 10px 32px rgba(0,0,0,.14);z-index:60}
+.sort-menu{position:absolute;top:calc(100% + 7px);left:0;width:88px;box-sizing:border-box;padding:5px;background:var(--surface);border:1px solid var(--border);border-radius:11px;box-shadow:0 10px 32px rgba(0,0,0,.14);z-index:60}
 .sort-menu[hidden]{display:none}
 .sort-menu::before{content:"";position:absolute;top:-5px;right:16px;width:9px;height:9px;background:var(--surface);border-left:1px solid var(--border);border-top:1px solid var(--border);transform:rotate(45deg)}
 .sort-opt{display:flex;align-items:center;gap:9px;height:34px;padding:0 9px;border-radius:7px;color:var(--text);font-size:12.5px;cursor:pointer;transition:background-color .12s,color .12s;position:relative}
@@ -151,9 +163,12 @@ html.dark .sort-btn:hover{border-color:#4a5a70}
 .cards{display:flex;flex-direction:column;gap:12px}
 .card{background:var(--surface);padding:16px 18px;display:flex;gap:16px;cursor:pointer;transition:all .18s;box-shadow:var(--shadow)}
 .card:hover{box-shadow:var(--shadow-hover);transform:translateY(-1px)}
-.thumb{width:86px;height:86px;flex:0 0 86px;overflow:hidden;border-radius:10px;background:var(--soft);display:flex;align-items:center;justify-content:center;position:relative}
+.card:hover .name{color:var(--primary)}
+.thumb{width:86px;height:86px;flex:0 0 86px;overflow:hidden;border-radius:10px;background:var(--soft);display:flex;align-items:center;justify-content:center;position:relative;cursor:zoom-in;text-decoration:none;color:inherit}
 .thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;opacity:0;transition:opacity .3s ease}
 .thumb img.ok{opacity:1}
+.thumb img.ok.instant{transition:none}          /* 本地缓存图标：跳过淡入，无闪烁 */
+.thumb:has(>img) .ph{display:none}              /* 有 img 元素(含加载中)就不画字母，杜绝首帧闪烁；imgFail 移除 img 后字母自动恢复 */
 .ph{width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:700;color:#fff;text-transform:uppercase}
 .body{flex:1;min-width:0}
 .line1{display:flex;align-items:center;gap:9px;flex-wrap:nowrap}
@@ -164,11 +179,25 @@ html.dark .sort-btn:hover{border-color:#4a5a70}
 .detail{color:var(--muted);font-size:13px;line-height:1.6;margin-top:5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .detail a{color:var(--primary);text-decoration:none}
 .detail a:hover{text-decoration:underline}
-.meta{color:var(--faint);font-size:11.5px;margin-top:9px;display:flex;gap:12px;flex-wrap:wrap}
+.meta{color:var(--faint);font-size:11.5px;margin-top:9px;display:flex;gap:12px;flex-wrap:wrap;align-items:center}
 .meta a{color:inherit;text-decoration:none;cursor:pointer;white-space:nowrap}
 .meta a:hover{color:var(--primary);text-decoration:underline}
-.meta .stats{display:inline-flex;align-items:center;gap:12px;margin-left:auto;flex:0 0 auto}
-.meta .stat{display:inline-flex;align-items:center;gap:3px;color:var(--muted);font-variant-numeric:tabular-nums}
+.meta a.meta-detail{display:inline-flex;align-items:center;gap:2px;color:var(--muted);opacity:.8}
+.meta a.meta-detail:hover{color:var(--primary);opacity:1;text-decoration:underline}
+.meta a.meta-site{display:inline-flex;align-items:center;gap:2px;color:var(--muted);opacity:.8}
+.meta a.meta-site:hover{color:var(--primary);opacity:1;text-decoration:underline}
+.meta a.meta-site svg{width:12px;height:12px}
+.meta .stats{display:inline-flex;align-items:center;gap:12px;margin-left:auto;flex:0 0 auto;line-height:1}
+/* 原图查看弹窗 */
+.imgview{position:fixed;inset:0;z-index:999;background:rgba(10,14,22,.82);display:flex;align-items:center;justify-content:center;backdrop-filter:blur(4px)}
+.imgview.hide{display:none}
+.imgview img{max-width:min(92vw,1100px);max-height:88vh;object-fit:contain;border-radius:12px;box-shadow:0 12px 48px rgba(0,0,0,.45);opacity:0;transition:opacity .25s ease;cursor:zoom-out}
+.imgview img.ok{opacity:1}
+.imgview.loading::before{content:'';position:absolute;width:36px;height:36px;border:3px solid rgba(255,255,255,.25);border-top-color:#fff;border-radius:50%;animation:imgview-spin .8s linear infinite}
+@keyframes imgview-spin{to{transform:rotate(360deg)}}
+.imgview-close{position:fixed;top:18px;right:22px;width:40px;height:40px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.12);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:background .15s}
+.imgview-close:hover{background:rgba(255,255,255,.25)}
+.meta .stat{display:inline-flex;align-items:center;gap:3px;color:var(--muted);font-variant-numeric:tabular-nums;line-height:1}
 .meta .stat svg{width:12px;height:12px;flex:0 0 12px}
 .meta .stat.star{color:#c9922f}
 html.dark .meta .stat.star{color:#e0b45c}
@@ -186,14 +215,22 @@ html.dark .meta .stat.star{color:#e0b45c}
 .rcard h3 .dot{width:6px;height:6px;border-radius:50%;background:var(--primary)}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);text-align:center}
 .stats div+div{border-left:1px solid var(--border)}
-.stats b{display:block;font-size:21px;color:var(--primary);font-weight:750;line-height:1.2;font-variant-numeric:tabular-nums}
+.stats b{display:block;font-size:20px;color:var(--text);font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums}
 .stats span{display:block;font-size:11px;color:var(--faint);margin-top:3px}
-.hot{display:flex;flex-direction:column;gap:11px}
-.hot a{display:block;cursor:pointer;text-decoration:none;color:var(--muted);font-size:12.5px}
-.hot a:hover{color:var(--primary)}
-.hot .top{display:flex;justify-content:space-between;margin-bottom:4px}
-.hot .bar{height:5px;background:var(--soft);border-radius:3px;overflow:hidden}
-.hot .bar i{display:block;height:100%;background:linear-gradient(90deg,#1e80ff,#61b5ff);border-radius:3px}
+.rcard h3 .more-link{margin-left:auto;font-size:11.5px;font-weight:500;color:var(--primary);text-decoration:none;white-space:nowrap}
+.rcard h3 .more-link:hover{text-decoration:none;opacity:.8}
+.rank{display:flex;flex-direction:column;gap:11px}
+.rank a{display:block;text-decoration:none;color:var(--muted);font-size:12.5px}
+.rank a:hover .nm,.rank a:hover .st{color:var(--primary)}
+.rank .top{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:4px}
+.rank .no{display:inline-block;min-width:13px;margin-right:5px;font-size:11px;color:var(--faint);font-variant-numeric:tabular-nums}
+.rank a:nth-child(-n+3) .no{color:var(--muted);font-weight:700}
+.rank .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rank .st{flex:none;display:flex;align-items:center;gap:3px;font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.rank .st svg{width:10px;height:10px;color:#c9922f;opacity:.85}
+html.dark .rank .st svg{color:#e0b45c}
+.rank .bar{height:5px;background:var(--soft);border-radius:3px;overflow:hidden}
+.rank .bar i{display:block;height:100%;background:linear-gradient(90deg,#1e80ff,#61b5ff);border-radius:3px;transition:width .3s}
 .tips{color:var(--muted);font-size:12.5px;line-height:1.75}
 .tips code{background:var(--soft);padding:1px 5px;border-radius:4px;font-size:11.5px;color:var(--primary)}
 .tips a{color:var(--primary);text-decoration:none}
@@ -222,8 +259,8 @@ html.dark .meta .stat.star{color:#e0b45c}
   .topsearch>svg{left:11px;top:9px}
   .kbd{display:none}
   .clear-btn{right:12px}
-  .btn-primary{width:34px;padding:0;justify-content:center}
-  .btn-primary span{display:none}
+  .btn-primary,.btn-ghost{width:34px;padding:0;justify-content:center}
+  .btn-primary span,.btn-ghost span{display:none}
   .tbtn.icon-only{width:34px;height:34px}
   .lang-btn{height:34px;padding:0 11px;font-size:12px}
   .layout{grid-template-columns:minmax(0,1fr);padding:12px 12px 60px;gap:12px}
@@ -252,7 +289,7 @@ html.dark .meta .stat.star{color:#e0b45c}
 }
 @media(max-width:480px){
   .topsearch input{padding:0 34px 0 32px;font-size:12.5px}
-  .btn-primary{display:none}
+  .btn-primary,.btn-ghost{display:none}
   .issue-chips{gap:5px}
   .ichip{padding:0 9px;font-size:11.5px}
   .tagline{font-size:12.5px}
@@ -319,9 +356,9 @@ html.dark .meta .stat.star{color:#e0b45c}
       <span class="kbd">/</span>
     </div>
     <div class="topactions">
-      <a class="btn-primary" href="https://github.com/521xueweihan/HelloGitHub.git" target="_blank" rel="noopener">
+      <a class="btn-ghost" href="https://github.com/xy-galaxy/HelloGitHubTheme" target="_blank" rel="noopener">
         <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
-        <span data-i18n="repo">开源项目</span>
+        <span data-i18n="repo">GitHub</span>
       </a>
       <button class="tbtn icon-only" id="theme" data-i18n-title="theme" title="切换主题">
         <svg id="themeIcon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M13.5 10.2A6 6 0 0 1 5.8 2.5a6 6 0 1 0 7.7 7.7z"/></svg>
@@ -376,15 +413,15 @@ html.dark .meta .stat.star{color:#e0b45c}
       </div>
     </div>
     <div class="rcard">
-      <h3><span class="dot"></span><span data-i18n="hot">热门分类</span></h3>
-      <div class="hot" id="hot"></div>
+      <h3><span class="dot"></span><span data-i18n="starRank">排行榜</span><a class="more-link" id="rankMore" href="/stars" data-i18n="viewAll">查看更多</a></h3>
+      <div class="rank" id="rank"></div>
     </div>
     <div class="rcard tip-card">
       <h3><span class="dot"></span><span data-i18n="tips">小贴士</span></h3>
       <div class="tips"><div id="tipKeys">按 <code>/</code> 快速聚焦搜索框；点击卡片可在 GitHub 打开项目。</div><div class="tip-data" id="tipData">数据实时来自 HelloGitHub 官方仓库的月刊。</div></div>
       <a class="sitelink in-tips" href="https://www.xygalaxy.com/" target="_blank" rel="noopener">
-        <img src="https://www.xygalaxy.com/favicon.ico" alt="星云导航">
-        <span class="sitename">星云导航</span>
+        <img src="https://www.xygalaxy.com/favicon.ico" data-i18n-alt="galaxy" alt="星云导航">
+        <span class="sitename" data-i18n="galaxy">星云导航</span>
         <svg class="site-ext" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3H3v10h10v-3.5M9.5 2.5H13.5v4M13.5 2.5L7.5 8.5"/></svg>
       </a>
     </div>
@@ -395,7 +432,7 @@ html.dark .meta .stat.star{color:#e0b45c}
   <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"/></svg>
 </button>
 
-<div class="boot" id="boot">
+<div class="boot hide" id="boot">
   <div class="boot-card">
     <div class="boot-logo">H</div>
     <h2 id="bootTitle">HelloGitHub · 开源项目清单</h2>
@@ -406,6 +443,13 @@ html.dark .meta .stat.star{color:#e0b45c}
     <div class="boot-hint" id="bootHint"></div>
     <button class="boot-btn" id="bootBtn">重新加载</button>
   </div>
+</div>
+
+<div class="imgview hide" id="imgview" title="点击空白处或按 Esc 关闭">
+  <button class="imgview-close" id="imgviewClose" aria-label="关闭">
+    <svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg>
+  </button>
+  <img id="imgviewImg" alt="">
 </div>
 
 <script>
@@ -539,7 +583,9 @@ const RE_IMG=/<img\s+src=['"]([^'"]+)['"]/i;
 const RE_FROM=/来自\s*\[@([^\]]+)\]\(([^)]*)\)\s*的分享/;
 const RE_SHARED=/Shared by \[@[^\]]+\]\([^)]*\)/;
 /* GitHub Star / Fork 静态快照：key = owner/repo（小写），value = [stars, forks] */
-const GH_STATS=/*HG_STATS_START*/{"3b1b/manim":[97019,7949],"1c7/chinese-independent-developer":[62335,5640],"1panel-dev/1panel":[37535,3424],"0xax/linux-insides":[33789,3580],"0xjacky/nginx-ui":[11923,936],"0voice/from_coder_to_expert":[11229,3003],"1c7/crash-course-computer-science-chinese":[10952,1593],"0x7c13/notepads":[10376,566],"00-evan/shattered-pixel-dungeon":[6881,1786],"1remote/1remote":[6164,511],"201206030/novel":[5866,1451],"1panel-dev/cordyscrm":[2870,589],"1lck/lithe-idea":[2750,237],"0xdkd/auxpi":[2690,360],"4thfever/cultivation-world-simulator":[2159,243],"2881099/csredis":[2054,422],"40t/go-sniffer":[1892,359],"3dgen/cppwasm-book":[1401,170],"0x5bfa/fluenthub":[1265,64],"2016rshah/githubchart-api":[976,64],"521xueweihan/github520":[30384,2772],"521xueweihan/git-tips":[15868,3233],"567-labs/instructor":[14149,1414],"99designs/gqlgen":[10773,1271],"a8m/golang-cheat-sheet":[8837,1106],"a-b-street/abstreet":[8202,382],"7kms/react-illustration-series":[7912,833],"648540858/wvp-gb28181-pro":[7450,2146],"86box/86box":[5033,655],"6boris/awesome-golang-algorithm":[3497,185],"5mdld/anki-jlpt-decks":[3176,118],"5ime/video_spider":[3003,652],"88250/symphony":[2949,508],"88250/lute":[1678,178],"78/ssbc":[1476,764],"4x99/code6":[1180,201],"a-wing/webrtc-book-cn":[885,89],"87owo/pyas":[612,53],"5a59/zvm":[454,49],"5a59/sketchycomponent":[371,22],"abi/screenshot-to-code":[81464,9980],"abhigyanpatwari/gitnexus":[48931,5412],"activitywatch/activitywatch":[19853,1105],"adam-golab/react-developer-roadmap":[18883,1984],"abseil/abseil-cpp":[18217,3200],"acly/krita-ai-diffusion":[10960,667],"abue-ammar/tinycast":[9867,631],"acode-foundation/acode":[7947,1777],"adamschwartz/magic-of-css":[6676,400],"achilng/floral-notepaper":[5677,339],"aapanel/baota":[4599,1010],"acl-dev/acl":[3107,946],"adamschwartz/log":[3006,142],"academa-labs/manimgx":[2918,206],"achuan-2/slidesci":[2690,99],"ada-url/ada":[1912,154],"aculix/bitplay":[1722,126],"add-sp/ngx_waf":[1637,194],"abhimanyu003/sttr":[1350,51],"achrefelouafi/linearabiltycastingthreejs":[1246,239],"agalwood/motrix":[58883,5186],"ageitgey/face_recognition":[56923,13648],"afshinea/stanford-cs-229-machine-learning":[20409,4265],"afatcoder/leetcodetop":[20072,2743],"ahrm/sioyek":[10043,403],"adobe-fonts/source-han-serif":[9855,681],"ahmetb/kubernetes-network-policy-recipes":[6196,1825],"ag2ai/faststream":[5396,427],"ading2210/linuxpdf":[5229,270],"agarrharr/awesome-macos-screensavers":[4435,169],"adembc/lazyssh":[4026,160],"agavra/tuicr":[3680,352],"aeron-io/agrona":[3272,462],"admol/systemdesign":[3113,462],"agermanidis/livepython":[2561,171],"aduskin/aduskin":[2222,386],"adrcotfas/goodtime":[1951,181],"afkt/devutils":[1609,315],"aftership/clickhouse-sql-parser":[256,66],"admtrv/objcurses":[233,13],"airbnb/javascript":[148014,26481],"ajeetdsouza/zoxide":[40789,1012],"ai/nanoid":[27148,1132],"airbnb/lottie-ios":[26952,3840],"air-verse/air":[24152,1033],"airbytehq/airbyte":[22451,5556],"ai-openshell/openshell":[21977,2158],"aidenybai/react-scan":[21880,394],"aidenybai/million":[17661,590],"airtestproject/airtest":[9670,1457],"ai/easings.net":[8730,698],"aigc-apps/sd-webui-easyphoto":[5130,397],"aisuhua/restful-api-design-references":[5108,920],"ajbrock/biggan-pytorch":[2928,488],"aicareles/android-ble":[2853,476],"ainilili/ratel":[2214,319],"ajusa/lit":[2013,91],"aidanpark/openclaw-android":[1819,226],"ajermakovics/jvm-mon":[1484,118],"aind-containers/aind":[1483,91],"alex/what-happens-when":[43502,5718],"alchaincyf/huashu-design":[31105,3295],"aldanial/cloc":[23691,1126],"akfamily/akshare":[23495,3587],"aleju/imgaug":[14740,2445],"akaunting/akaunting":[10351,3029],"alexanderepstein/bash-snippets":[9957,833],"alex-damian/pulse":[8054,1475],"albertlauncher/albert":[8013,325],"aleksey-hoffman/sigma-file-manager":[7027,318],"akopytov/sysbench":[6817,1151],"alesimula/wsa_pacman":[4197,858],"alex-shpak/hugo-book":[4110,1307],"alejandrobujan/tendedero":[3449,303],"alexanderpro/smartsystemmenu":[3366,176],"alash3al/sqler":[2066,118],"alanrk/lazycat-bookmark-cleaner":[1864,72],"alexanderdickson/waitforimages":[1283,182],"alan-crl/inkeys":[1222,90],"aldenhallak/fishes":[467,77],"algorithm-visualizer/algorithm-visualizer":[49590,7669],"alexsjones/llmfit":[39411,2555],"alibaba/arthas":[37638,7642],"alibaba/canal":[29752,7608],"algerkong/algermusicplayer":[17945,1485],"alexxit/go2rtc":[14748,1540],"alexfoxy/lax.js":[10448,479],"alexellis/k3sup":[7461,432],"alibaba/bizcharts":[6179,656],"alexazhou/verynginx":[5969,937],"algorithmica-org/algorithmica":[5166,531],"alibaba-fusion/next":[4681,597],"alexanderzhou01/china-software-copyright":[4624,573],"alibaba/chatui":[4463,426],"alibaba-technology/hangzhouyunqi2017ppt":[3799,1392],"alexiscreuzot/swiftygif":[2281,220],"alibaba/async_simple":[2215,319],"alfiopuglisi/guietta":[1952,93],"alexhex7/non-local_pytorch":[1565,269],"aliakseis/liii":[755,69],"alibaba/p3c":[30863,7939],"alibaba/page-agent":[29773,2660],"alibaba/druid":[28138,8537],"alibaba/ice":[18599,2100],"alibaba/datax":[17398,5655],"alibaba/mnn":[16633,2552],"alievk/avatarify-python":[16502,4290],"alibaba/zvec":[16297,1029],"alienator88/pearcleaner":[15202,407],"alibaba/formily":[12589,1590],"alinshans/mytinystl":[12475,3267],"allegro/bigcache":[8172,621],"all-contributors/allcontributors.org":[8126,1725],"alibaba/jvm-sandbox":[6960,1585],"alipay/solopi":[6671,1274],"alibaba/kiwi":[2624,239],"aliyunfe/weekly":[1784,99],"aliyun-node/node.js-troubleshooting-guide":[1741,158],"alisaifee/flask-limiter":[1206,132],"aliez-ren/mongood":[749,60],"alvarotrigo/fullpage.js":[35349,7047],"alpinejs/alpine":[32041,1493],"amai-gmbh/ai-expert-roadmap":[31366,2587],"allthingssmitty/css-protips":[30311,2192],"allinurl/goaccess":[21158,1213],"alyssaxuu/screenity":[19008,1552],"amacneil/dbmate":[7574,392],"allure-framework/allure2":[5592,783],"amanusk/s-tui":[5124,183],"almasb/fxgl":[4881,709],"allendowney/thinkdsp":[4697,3610],"allenk/geminiwatermarktool":[3136,274],"alpha-liu-01/speedynote":[1780,104],"alxndrtl/little-book-rl":[1754,97],"allendowney/thinkstats":[1353,213],"alloyteam/codeguide":[1267,298],"alphagpu/leetgpu-challenges":[1260,138],"almasb/fxglgames":[892,340],"alloyteam/alloyteam.github.com":[846,177],"alloyteam/rosin":[310,62],"anduin2017/howtocook":[104350,11239],"android/architecture-samples":[45914,11848],"amir1376/ab-download-manager":[19574,1045],"andkret/cookbook":[15607,2775],"amir20/dozzle":[15035,661],"andrewyng/context-hub":[14000,1200],"amueller/word_cloud":[10544,2311],"analogj/scrutiny":[8472,310],"andeya/pholcus":[7584,1663],"amoffat/sh":[7245,511],"andrewmd5/borderless-gaming":[6703,643],"amitshekhariitbhu/from-java-to-kotlin":[6324,774],"andreasfertig/cppinsights":[4692,269],"andreafrancia/trash-cli":[4641,216],"amidaware/tacticalrmm":[4569,690],"android-cn/android-discuss":[4049,520],"android/kotlin-guides":[1668,134],"andreabergia/rjvm":[1580,95],"amiaoapp/piclite":[1187,80],"andstatus/game2048":[365,47],"ant-design/ant-design":[100395,54609],"animate-css/animate.css":[83071,15952],"anionex/banana-slides":[16100,1801],"answershuto/learnvue":[12632,2510],"ankidroid/anki-android":[12346,3070],"ankane/pghero":[8959,484],"antennapod/antennapod":[8363,1926],"anomalyco/models.dev":[7769,2168],"antfu-collective/icones":[7515,352],"andyyyy64/whichllm":[6879,380],"angel-ml/angel":[6795,1587],"anjoy8/blog.core":[5279,1419],"ant-design/ant-motion":[4635,357],"anhkgg/superwechatpc":[4579,1024],"anmol098/waka-readme-stats":[4011,654],"ansh/jiffyreader-public-archive":[4008,201],"ansonznl/rehabilitationguide":[3430,222],"antct/city-vein":[783,106],"answershuto/h5":[468,171],"answershuto/rental":[386,85],"anthropics/skills":[201222,23546],"anthropics/claude-code":[157264,25148],"antirez/ds4":[24465,2394],"anthonycalandra/modern-cpp-features":[21968,2259],"antonmedv/fx":[20724,506],"antlr/antlr4":[19053,3474],"antvis/g2":[12678,1663],"antvis/g6":[12407,1654],"antirez/kilo":[9263,1013],"antvis/x6":[6773,1897],"antirez/sds":[5599,511],"antonkomarev/github-profile-views-counter":[5087,429],"antirez/linenoise":[4380,743],"anthonynsimon/bild":[4222,225],"anubisnekhet/anuppuccin":[3462,234],"antvis/s2":[1698,222],"antoniorodr/cronboard":[1484,60],"antfu/handle":[1449,221],"antonmedv/gitmal":[1342,50],"anthonysturdy/micro-radar":[811,98],"anuraghazra/github-readme-stats":[79838,38282],"apache/echarts":[67809,19865],"apache/airflow":[47702,18411],"anuken/mindustry":[29990,3889],"aosabook/500lines":[29576,5780],"apache/incubator-seata":[26008,8832],"apache/casbin":[20514,1776],"apache/brpc":[17649,4157],"apache/apisix":[17381,3020],"apache/doris":[16272,4041],"apache/answer":[15718,1397],"apache/dolphinscheduler":[14571,5129],"apache/incubator-weex":[13581,1770],"anvaka/city-roads":[9845,759],"anxcye/anx-reader":[9306,685],"apache/hertzbeat":[7480,1370],"apache/iotdb":[6435,1176],"apache/fesod":[6299,558],"anyant/rssant":[1655,133],"aosen/gopool":[83,13],"appflowy-io/appflowy":[79625,6382],"apache/superset":[75705,18639],"apple/container":[52091,1851],"apachecn/ailearning":[42650,11477],"apolloconfig/apollo":[29821,10125],"apolloauto/apollo":[26919,9961],"apache/rocketmq":[22668,12054],"apache/shardingsphere":[20841,6912],"apijson/apijson":[18394,2277],"apache/pouchdb":[17635,1510],"apidoc/apidoc":[9631,1619],"apache/jmeter":[9616,2310],"apple-aiml-research/ml-sharp":[9238,679],"apache/nifi":[6340,3011],"appleboy/ssh-action":[6255,676],"apple/embedding-atlas":[5049,346],"apache/kvrocks":[4509,696],"apache/streampark":[4353,1097],"apache/maven-mvnd":[3450,256],"apache/linkis":[3415,1168],"aria2/aria2":[43630,3961],"aquasecurity/trivy":[39809,955],"aristocratos/btop":[35543,1276],"archivebox/archivebox":[29109,1636],"arialdomartini/back-end-developer-interview-questions":[16985,2056],"arduino/arduino":[14725,6940],"arrow-py/arrow":[9053,826],"applenob/cpp_primer_practice":[8809,1983],"argosopentech/argos-translate":[6696,513],"arco-design/arco-design":[5777,726],"armory3d/armorpaint":[5537,664],"armink/easylogger":[4816,1325],"archeb/opentrace":[4509,187],"arnegiacomo/fugleramme":[4117,171],"arl/statsviz":[3647,125],"arcenox-co/tickerq":[3630,220],"arjun-ingole/hop":[1942,70],"arry-lee/wereader":[958,132],"arianne/stendhal":[712,232],"arronf2e/vue2.0lol":[309,68],"astral-sh/uv":[92744,3950],"asabeneh/30-days-of-python":[79626,14246],"astral-sh/ruff":[51584,2800],"asabeneh/30-days-of-javascript":[47014,10450],"astaxie/build-web-application-with-golang":[43840,10368],"aseprite/aseprite":[41194,9575],"ascoders/weekly":[31723,3264],"asmvik/yabai":[29875,830],"ashishps1/awesome-low-level-design":[28271,6732],"asciinema/asciinema":[17994,1050],"aslody/virtualapp":[11145,3036],"asciimoo/wuzz":[10747,409],"asg017/sqlite-vec":[8289,367],"arslanbilal/git-cheat-sheet":[7495,1439],"asciimoo/nogon":[6402,294],"astorfi/tensorflow-world":[4485,404],"asottile/pyupgrade":[4123,229],"artifexsoftware/pdf2docx":[3546,504],"arthursonzogni/diagon":[2238,80],"asheigithub/apple-juice-actionscript":[140,22],"automatic1111/stable-diffusion-webui":[165390,31026],"astrbotdevs/astrbot":[47620,3685],"atlassian/react-beautiful-dnd":[33876,2680],"atuinsh/atuin":[32673,1059],"atsushisakai/pythonrobotics":[30987,7451],"atlas-os/atlas":[22282,787],"automaapp/automa":[21730,2337],"audacity/audacity":[19196,2754],"atelier-anchor/smiley-sans":[14973,382],"astrit/css.gg":[10062,494],"autodarkmode/windows-auto-night-mode":[9850,312],"async-profiler/async-profiler":[9200,997],"audi-1/sqli-labs":[5880,1568],"aui/font-spider":[5139,393],"authpass/authpass":[2818,296],"atomashpolskiy/bt":[2480,386],"astuto/astuto":[2342,186],"autohomecorp/frostmourne":[1493,317],"audileteam/audile":[1441,52],"attogram/bash-screensavers":[964,21],"ayghri/i-have-adhd":[62667,3680],"azl397985856/leetcode":[55704,9327],"avik-jain/100-days-of-ml-code":[52079,11616],"aykutsarac/jsoncrack.com":[44618,3588],"avajs/ava":[20822,1470],"avaiga/taipy":[19461,1997],"automattic/harper":[17998,857],"avwo/whistle":[15780,1188],"axllent/mailpit":[11050,381],"automq/automq":[10936,808],"azerothcore/azerothcore-wotlk":[9216,3973],"autoscrape-labs/pydoll":[7156,410],"autopiano/autopiano":[6034,996],"avibrazil/rdm":[4217,403],"autorope/donkeycar":[3550,1367],"axnsan12/drf-yasg":[3545,441],"azl397985856/fe-interview":[2834,257],"ayoisaiah/f2":[2460,68],"babyname/fate":[2418,475],"automattic/simplenote-macos":[1555,173],"bailicangdu/vue2-elm":[40936,12174],"balena-io/etcher":[34778,2443],"baidu/amis":[18890,2727],"baomidou/mybatis-plus":[17486,4428],"backnotprop/plannotator":[15317,1467],"baiyuetribe/paper2gui":[10691,865],"baptistearno/typebot.io":[10653,3252],"bartobri/no-more-secrets":[7847,310],"baidu/dperf":[5665,565],"baekalfen/pyboy":[5242,545],"bansal/pattern.css":[3921,108],"baidu/bfs":[2844,551],"banga/git-split-diffs":[2748,51],"barre/privaxy":[2531,130],"bagder/http2-explained":[2302,275],"baetyl/baetyl":[1899,326],"bandysc/avaloniavisualbasic6":[1607,107],"barretlee/performance-column":[1201,85],"baidu/cup":[947,188],"baidu-baige/loongforge":[934,79],"beego/beego":[32429,5556],"bcuninstaller/bulk-crap-uninstaller":[22764,997],"bee-san/ciphey":[21801,1451],"bcicen/ctop":[17861,595],"beemdevelopment/aegis":[13652,629],"beeradmoore/dlss-swapper":[8209,252],"bartoszcichecki/lenovolegiontoolkit":[7525,402],"bats-core/bats-core":[6374,504],"bbycroft/llm-viz":[5605,680],"beeware/toga":[5430,840],"basedhardware/openglass":[4245,540],"bchao1/bullet":[3609,116],"bcicen/grmon":[1890,54],"beevik/etree":[1673,194],"bbottema/simple-java-mail":[1289,275],"beejjorgensen/bgnet":[1274,174],"beatskitano/kafkarefresh":[1199,142],"beeper/beepy":[655,54],"bchao1/chart-race-react":[523,67],"baulk/baulk":[410,39],"berriai/litellm":[64004,13613],"beyonddimension/steamtools":[27795,1774],"bgstaal/multiplewindow3dscene":[18899,2886],"ben-manes/caffeine":[17960,1721],"benfred/py-spy":[15668,561],"benbjohnson/litestream":[14706,467],"benbusby/whoogle-search":[11552,1042],"bentoml/bentoml":[8950,1067],"bewlybewly/bewlybewly":[8755,428],"bensadeh/tailspin":[8079,143],"bfirsh/jsnes":[6445,863],"ben1234560/k8s_paas":[5468,1075],"bgreenwell/doxx":[3795,101],"ben1234560/ailearning-theory-applying":[3595,477],"ben-strasser/fast-cpp-csv-parser":[2365,441],"benjaminaster/css-minecraft":[1942,102],"bfelbo/deepmoji":[1554,305],"betterrunner/context-note":[716,58],"benjaminpoilve/minichord":[477,46],"bestvist/axial3d":[139,12],"binhnguyennus/awesome-scalability":[76071,7249],"binwiederhier/ntfy":[35782,1756],"binarywang/wxjava":[33217,9033],"bitcoinbook/bitcoinbook":[25366,6157],"bilibili/flv.js":[23169,3322],"billryan/resume":[11587,2870],"bilibili/danmakuflamemaster":[9606,2094],"bitwiseshiftleft/sjcl":[7183,989],"bitfield/script":[7049,371],"biolab/orange3":[5772,1124],"binpash/try":[5512,82],"bingyanstudio/lapiscv":[5151,320],"bjarneo/cliamp":[4702,357],"bitnami/containers":[4471,6905],"bigdawnghost/wenyi":[2994,239],"bk138/droidvnc-ng":[2463,330],"bilibili/overlord":[2247,404],"bilalreffas/emojiintelligence":[1430,84],"bilirec/bilirec":[161,8],"bilibili/burstlinker":[151,42],"blakeblackshear/frigate":[37960,3932],"blankj/androidutilcode":[33594,10552],"bloopai/vibe-kanban":[28838,3071],"bluepointlilac/contextmenumanager":[20501,906],"bloomberg/memray":[15425,494],"blankj/awesome-java-leetcode":[8679,1678],"bluematthew/wechatexporter":[8634,980],"bleachbit/bleachbit":[7618,492],"bndr/pipreqs":[7458,422],"bobbyiliev/introduction-to-bash-scripting":[6405,677],"blackboxo/cleanmywechat":[5622,423],"blinkfox/hexo-theme-matery":[5353,1199],"blushft/go-diagrams":[5243,231],"blossom-editor/blossom":[3798,335],"bndong/cnblogs-theme-simplememory":[3705,1420],"bmsvieira/moovie.js":[1697,135],"blackhole89/notekit":[1570,68],"blitzkraft/saythanks.io":[1318,196],"bobbyiliev/introduction-to-git-and-github-ebook":[1125,199],"h4ckf0r0day/obscura":[37609,3000],"nvidia/auto-ontology":[15197,1379],"twin/gatus":[12925,927],"kornia/kornia":[12437,1549],"jiafeimiao-k-cat/discimagestudio":[10933,428],"wireshark/wireshark":[10327,2278],"patch-gg/pixelfx":[9557,1234],"mg-chao/snow-shot":[7642,523],"thtbee/nectarlink":[7184,578],"egoist/mygo":[7010,459],"phone-harness/phone-harness":[6036,636],"davidhdev/canvas-ui":[5620,290],"davidmonterocrespo24/velxio":[3968,441],"da-luce/astroterm":[2584,68],"t8y2/motty":[2045,188],"spaansba/foresightjs":[1988,43],"hanxi/cups-web":[1593,199],"noniv/web-ocean":[1136,166],"mofeng2223/brimdeck":[972,98],"ciao1019/arcmd":[680,41],"donchitos/claude-code-game-studios":[41108,5397],"vercel-labs/agent-desktop":[26997,2027],"googlechrome/modern-web-guidance":[26842,1160],"vincentwei1021/video-shotcraft":[22961,2100],"max-sixty/worktrunk":[12786,516],"pikvm/pikvm":[10516,580],"fei-craft/ds-bot":[9094,917],"oldcircle/geo-sleuth":[7690,948],"onehumanbeing/esp32-iphone-agent":[5399,755],"saffsanity/sill":[5140,326],"dhvanilpatel/swarm-cursors":[3838,424],"ob-f/openbot":[3737,701],"jamesondh/chimera-vocal-synth":[3320,419],"oinkvm/oink":[3197,307],"govijr/terminal-mac":[2971,213],"dozentwelve/papermorph":[2224,307],"oceanbase/powercontext":[1877,688],"kubai087/kubai-icons":[1368,66],"setube/github-chinese":[1059,69]}/*HG_STATS_END*/;
+const GH_STATS=/*HG_STATS_START*/
+{"3b1b/manim":[97044,7949],"1c7/chinese-independent-developer":[62350,5641],"1panel-dev/1panel":[37537,3425],"0xax/linux-insides":[33792,3579],"0xjacky/nginx-ui":[11922,938],"0voice/from_coder_to_expert":[11230,3002],"1c7/crash-course-computer-science-chinese":[10952,1593],"0x7c13/notepads":[10378,566],"00-evan/shattered-pixel-dungeon":[6885,1789],"1remote/1remote":[6166,511],"201206030/novel":[5867,1451],"1panel-dev/cordyscrm":[2871,589],"1lck/lithe-idea":[2755,238],"0xdkd/auxpi":[2690,360],"4thfever/cultivation-world-simulator":[2159,243],"2881099/csredis":[2054,422],"40t/go-sniffer":[1892,359],"3dgen/cppwasm-book":[1401,170],"0x5bfa/fluenthub":[1265,64],"2016rshah/githubchart-api":[976,64],"farion1231/cc-switch":[157690,10308],"chenglou/pretext":[51111,2763],"pixijs/pixijs":[48928,5181],"iofficeai/officecli":[33640,2302],"charmbracelet/glow":[28227,829],"orcaslicer/orcaslicer":[16673,3579],"winsiderss/systeminformer":[16601,1829],"kludex/starlette":[12780,1464],"pdm-project/pdm":[8715,538],"k0sproject/k0s":[6624,548],"guokaigdg/animal-island-ui":[5213,55],"micyou-dev/micyou":[4633,241],"stevethekiller/killerpdf":[4486,356],"graykode/abtop":[3887,349],"velopack/velopack":[2493,179],"retlehs/quien":[1313,35],"tianxingleo/acgti":[1141,77],"skywind3000/gamelib":[529,40],"rabrg/artificial-life":[445,33],"correctroadh/opentickly":[332,25],"nousresearch/hermes-agent":[266621,60521],"multica-ai/andrej-karpathy-skills":[236268,23431],"graphify-labs/graphify":[154319,14851],"juliusbrussee/caveman":[123347,7217],"thedotmack/claude-mem":[120245,10461],"hugohe3/ppt-master":[80821,6291],"luongnv89/claude-howto":[47650,5767],"alchaincyf/huashu-design":[31144,3296],"getpaseo/paseo":[26013,3224],"thysrael/horizon":[15181,2219],"macvim-dev/macvim":[7899,691],"dorianborian/sesame-robot":[5189,713],"owu/wsl-dashboard":[4169,195],"sidenai/sidex":[3225,270],"hanshuaikang/nezha":[1902,174],"jsattler/bettercapture":[1737,78],"kellyvv/phoneclaw":[1303,173],"sk-ruban/notchi":[1052,81],"sjjian/openhare":[822,53],"henryndubuaku/maths-cs-ai-compendium":[0,0],"flameshot-org/flameshot":[31753,2140],"ql-win/quicklook":[25931,1387],"rakyll/hey":[20815,1326],"flet-dev/flet":[17593,760],"sirmalloc/ccstatusline":[13703,614],"canop/broot":[13221,331],"chenliu-1996/figures4papers":[12609,889],"kserve/kserve":[6274,1815],"r0x0r/pywebview":[6183,647],"armory3d/armorpaint":[5540,667],"tianma-if/edgeever":[3693,1896],"openmouse-project/openmouse":[3038,209],"rankftw/rhi":[2751,98],"jinnrry/pmail":[2470,279],"rayrensx/iphonemirror":[2210,171],"riba2534/claude-opus-5-5-demo":[1467,198],"davatron5000/microlighter":[1109,36],"kr8s-org/kr8s":[1012,72],"bilirec/bilirec":[161,8],"justvugg/colibri":[53767,6509],"heyputer/puter":[44287,4166],"yetone/magpie":[42595,3919],"knifelemon/filee":[32002,1844],"duartesantos8/opengym":[24466,3294],"droid-deck/droiddeck":[22336,1143],"shihabal3amri/diplay":[14275,1834],"pengchujin/aerial-tv":[13483,1171],"iib0011/omni-tools":[10813,777],"pocket-id/pocket-id":[10517,369],"opengeos/geolibre":[8910,1003],"ciromattia/kcc":[6106,376],"designfuchen/word-atlas":[5411,1163],"rfjakob/gocryptfs":[4798,314],"academa-labs/manimgx":[2924,207],"kerrickstaley/genanki":[2830,207],"inginnng/edithere":[1884,121],"fyzugx/desk":[1853,82],"floatpane/matcha":[1241,97],"clainstone/cbirds":[325,12],"debpalash/voicestudio":[119452,13342],"pbakaus/impeccable":[118142,7076],"cathrynlavery/diagram-design":[74529,5031],"wheresryan22/anatomy":[29562,2510],"deepseek-ai/deepinfer":[26418,3264],"google-research/harness2":[25479,2550],"ai-openshell/openshell":[21998,2161],"zagitta/gpu-unlock":[21311,2253],"google/artemis":[18222,2033],"xtool-org/xtool":[16105,986],"heyputer/everything":[9723,1084],"tile-ai/tilelang":[9052,1026],"svenstaro/miniserve":[8184,427],"danyuchn/asd-ste100-skill":[6963,402],"pywinauto/pywinauto":[6475,796],"ros-navigation/navigation2":[5120,2044],"alejandrobujan/tendedero":[3456,304],"friedrich-m/unimate":[2812,290],"mikroverk/esp32sim":[1310,102],"seanwong17/future-style-periodic-table":[669,87],"stablyai/orca":[142748,9131],"eternity4719/howtolivebetter":[77836,6889],"tencentcloud/tencentdb-agent-memory":[31235,3064],"citrolabs/ego-lite":[24817,1416],"lakr233/vphone-cli":[17043,1996],"multimodal-art-projection/yue":[13779,1596],"thaw-app/thaw":[12948,356],"abue-ammar/tinycast":[9971,636],"yang0/handraw-style":[8282,972],"xingkongliang/skills-manager":[7823,631],"geeklee/srt-whiteboard-animation":[5888,920],"arnegiacomo/fugleramme":[4119,171],"sharkdp/numbat":[2850,127],"okalachev/flix":[2564,365],"sigoden/window-switcher":[1263,82],"amiaoapp/piclite":[1186,80],"baidu-baige/loongforge":[947,80],"lhlgithub/threejs-architecture-effects":[769,79],"iamcorey/birth":[628,28],"pollen-robotics/microduck":[14127,1817],"pgsty/pigsty":[5980,403],"lyogavin/airllm":[43571,4512],"gpujs/gpu.js":[15542,667],"loft-sh/devpod":[15344,588],"libretro/retroarch":[14733,2401],"tyrrrz/discordchatexporter":[12470,1058],"tianyu199509/deskbox":[9847,526],"amacneil/dbmate":[7575,392],"luolangaga/tubatools":[6486,190],"asciimoo/nogon":[6403,294],"grimmory-tools/grimmory":[4798,383],"microsoft/flint-chart":[4620,271],"fooyin/fooyin":[2739,130],"bk138/droidvnc-ng":[2464,330],"sudoevolve/eui-neo":[2101,189],"jasonzhu1207/zenconverter":[2010,66],"jhd3197/serverkit":[1868,184],"casosorg/casos":[1412,107],"s010s/prehistoric-animal-museum":[1256,154],"achrefelouafi/linearabiltycastingthreejs":[1248,239],"87owo/pyas":[612,53],"deepseek-ai/deepseek-harness":[288119,35995],"ayghri/i-have-adhd":[62804,3688],"can1357/oh-my-pi":[40047,4664],"virgiliojr94/book-to-skill":[39176,4177],"guillaumemeyer/watermarks-remover":[28997,3229],"pipecat-ai/pipecat":[17489,3197],"backnotprop/plannotator":[15449,1478],"helloianneo/ian-xiaohei-illustrations":[13374,1522],"chuspeeism/dashi-ppt-skill":[11259,939],"achilng/floral-notepaper":[5681,339],"plannotator/effective-html":[4335,296],"agavra/tuicr":[3684,351],"ihaskell/ihaskell":[2670,267],"didriksg/crisp":[2526,128],"huanfeng/windinput":[1755,121],"friesi23/mhabit":[1722,103],"sarensw/macpacker":[1614,58],"shmimel/bee-write-back":[527,26],"gxfg/newtab-naivetab":[142,14],"meta/astryx":[33558,2614],"karakeep-app/karakeep":[30891,1685],"liketrek/trek":[15997,1374],"newren/git-filter-repo":[13568,1028],"jrouwe/joltphysics":[12521,1067],"joyceql/magic-resume":[11592,1203],"henrypp/simplewall":[9381,680],"rorkai/app-store-connect-cli":[8552,747],"builtbybel/fluentcleaner":[7775,259],"orbmu2k/nvidiaprofileinspector":[7650,402],"zabbix/zabbix":[6618,1295],"denizsafak/abogen":[6288,508],"86box/86box":[5035,656],"jabref/jabref":[4921,3717],"hypostasis-cat/hypomux":[4240,170],"msgspec/msgspec":[4231,236],"tamnd/kage":[3564,137],"bigdawnghost/wenyi":[2999,239],"ssnangua/colortxt":[2033,132],"overflowy/make-look-scanned":[1019,52],"tt-a1i/archify":[101020,6924],"openmontageinc/openmontage":[83897,11446],"nutlope/hallmark":[62169,3418],"bojieli/ai-agent-book":[60131,7069],"herdrdev/herdr":[53314,4296],"tirth8205/code-review-graph":[32962,2994],"hasaneyldrm/exercises-dataset":[24150,3104],"bradautomates/claude-video":[22032,2384],"gastownhall/gastown":[18930,1706],"automattic/harper":[18015,856],"dottxt-ai/outlines":[16028,921],"lollipopkit/flutter_server_box":[9089,594],"crosspoint-reader/crosspoint-reader":[9011,2462],"harbor-framework/harbor":[7524,2323],"peetzweg/opendisplay":[6588,475],"younesfdj/gitfut":[2694,143],"jamesob/local-llm":[1896,104],"alxndrtl/little-book-rl":[1755,97],"gechr/whichspace":[894,54],"oomol-lab/lockime":[628,23],"d4vinci/scrapling":[106488,11176],"psf/black":[42223,3135],"aidenybai/react-scan":[21881,394],"refactoringhq/tolaria":[20622,1428],"emdash-cms/emdash":[14636,1417],"luanti-org/luanti":[13904,2543],"tinyauthapp/tinyauth":[8548,300],"gopasspw/gopass":[7336,576],"mbed-tls/mbedtls":[7091,3040],"rvaiya/keyd":[6149,294],"palemoky/chinese-poetry-api":[3751,494],"snownico0722/papertodo":[2861,150],"yusufb5/asciline":[2817,317],"kernalix7/winpodx":[2171,102],"alpha-liu-01/speedynote":[1781,104],"jasonkneen/tiny-world-builder":[1653,220],"mpmath/mpmath":[1240,236],"palemoky/fight-the-landlord":[665,75],"vikiboss/r2-web":[507,107],"dietrichgebert/ponytail":[200239,11391],"imbad0202/academic-research-skills":[58877,4486],"thu-maic/openmaic":[44915,6907],"alexsjones/llmfit":[39446,2562],"earthtojake/text-to-cad":[27635,2642],"hardikpandya/stop-slop":[19267,1422],"fareedkhan-dev/train-llm-from-scratch":[13333,1850],"rerun-io/rerun":[11875,916],"vllm-project/vllm-omni":[7997,2224],"smol-machines/smolvm":[7224,384],"haujetzhao/capswriter-offline":[7166,677],"ebullioscopic/atoll":[5369,405],"echo-loop/echo-loop":[5040,523],"mactools-app/mactools":[1449,83],"xiaoluolyg/god":[1294,137],"dorukkumkumoglu/optocamzero":[938,38],"anthonysturdy/micro-radar":[811,98],"v-iole-t/tab-harbor":[636,31],"webadderallorg/recordly":[37601,3124],"drizzle-team/drizzle-orm":[36419,1804],"dolthub/dolt":[25009,928],"antirez/ds4":[24469,2392],"pranshuparmar/witr":[23481,834],"millionco/react-doctor":[15195,504],"o3de/o3de":[9938,2604],"opentoonz/opentoonz":[8398,977],"bleachbit/bleachbit":[7629,493],"andyyyy64/whichllm":[6882,380],"unchihugo/fluentflyout":[4980,257],"bjarneo/cliamp":[4708,358],"yhzhang0128/egos-2000":[3730,323],"dailin521/codex-provider-sync":[3652,149],"liaohch3/claude-tap":[3375,296],"margelo/react-native-graph":[2641,134],"docmd-io/docmd":[2578,149],"pydata/numexpr":[2550,235],"homeport/termshot":[988,41],"shanselman/peekdesktop":[918,50],"mattpocock/skills":[334364,28140],"nexu-io/open-design":[109914,12397],"heygen-com/hyperframes":[91620,8546],"rohitg00/ai-engineering-from-scratch":[80905,14511],"tinyhumansai/openhuman":[42906,4231],"t8y2/dbx":[31737,2889],"rohitg00/agentmemory":[30639,2730],"steipete/codexbar":[23394,2266],"tw93/kami":[12653,592],"getagentseal/codeburn":[11937,913],"gyroflow/gyroflow":[9779,554],"darrylmorley/whatcable":[9379,289],"anomalyco/models.dev":[7777,2177],"vercel-labs/zerolang":[5464,351],"hermannbjorgvin/clawdmeter":[2379,424],"unhappychoice/gittype":[1675,49],"setube/stackprism":[1257,97],"yaoyao2mm/cheatreader":[687,25],"lifedever/health-tick-release":[469,29],"woohoodai/linkding-cn":[518,21],"xingheyuzhuan/shiguangschedule":[1075,107],"abhigyanpatwari/gitnexus":[48939,5434],"floci-io/floci":[32178,3584],"pascalorg/editor":[25837,3223],"google-deepmind/mujoco":[18548,2243],"chenhg5/cc-connect":[16511,1787],"monogame/monogame":[14684,3119],"lostindark/driverstoreexplorer":[12248,573],"pinchtab/pinchtab":[10621,788],"stranslate/stranslate":[8753,473],"shuding/cobe":[6086,361],"knadh/oat":[5684,269],"emulatorjs/emulatorjs":[4370,1046],"runkids/skillshare":[3398,384],"openrocket/openrocket":[3287,726],"carlini/printf-tac-toe":[2545,64],"timmoth/rackpeek":[1853,83],"aidanpark/openclaw-android":[1821,226],"runanywhereai/wally":[1572,94],"steelbrain/ffmpeg-over-ip":[1212,43],"steve-mr/emojiface":[865,33],"garrytan/gstack":[142831,21075],"rtk-ai/rtk":[88064,5668],"lightpanda-io/browser":[42680,2163],"alibaba/page-agent":[29775,2657],"jarrodwatts/claude-hud":[29322,1350],"manaflow-ai/cmux":[29000,2718],"louis-e/arnis":[18873,1597],"andrewyng/context-hub":[14001,1200],"zubair-trabzada/geo-seo-claude":[11897,1785],"saulpw/visidata":[9486,379],"strands-agents/harness-sdk":[9302,1581],"plainhub/plain-app":[7287,452],"tombadash/mouser":[5400,217],"taigrr/spank":[5034,263],"f/textream":[4429,321],"fireredteam/firered-openstoryline":[3758,447],"chardet/chardet":[2687,320],"antoniorodr/cronboard":[1483,60],"l42aro/mercury-transforming-drone":[561,87],"maillab/cloud-mail":[16620,24240],"go-task/task":[16403,951],"alibaba/zvec":[16300,1029],"memstechtips/winhance":[15163,709],"freemocap/freemocap":[10924,1056],"pixelplayerhq/pixelplayer":[7066,591],"vercel/streamdown":[5790,345],"chanind/hanzi-writer":[5085,748],"zuhaitz-dev/zenc-lang":[4316,226],"adembc/lazyssh":[4028,160],"surgedm/surge":[3653,161],"voidtools/voidimageviewer":[2664,174],"brunosimon/folio-2025":[2073,365],"proto-tap/sql-tap":[1597,50],"mukunku/parquetviewer":[1259,135],"dromara/jquick-curl":[1093,71],"sqmw/mfcmouseeffect":[896,59],"kr0oked/compass":[717,73],"setube/taoyuan":[617,88],"zachmahan64/pokemon-tbje":[253,43],"openclaw/openclaw":[395365,83014],"earendil-works/pi":[124387,16070],"shareai-lab/learn-claude-code":[81001,12915],"zhulinsen/daily_stock_analysis":[75066,58898],"tobi/qmd":[31672,1994],"quickemu-project/quickemu":[16817,772],"fivetran/great_expectations":[11953,1895],"pydantic/monty":[9048,514],"inventree/inventree":[7921,1644],"eliben/pycparser":[3583,656],"veirt/weathr":[3096,117],"xmcp/pakku.js":[2703,88],"tldev/dorso":[2658,79],"debugswift/debugswift":[2455,219],"wzh4869/appports":[2316,106],"zs1083339604/facewinunlock-tauri":[2034,116],"no-magic-ai/no-magic":[1451,108],"czl9707/gh-space-shooter":[936,76],"benjaminpoilve/minichord":[477,46],"aldenhallak/fishes":[467,77],"anthropics/skills":[201619,23598],"chromedevtools/chrome-devtools-mcp":[59654,4849],"quantumnous/new-api":[52670,12900],"iii-hq/iii":[18977,1274],"puckeditor/puck":[13779,1061],"pdfcrafttool/pdfcraft":[9899,2149],"tixl3d/tixl":[5209,290],"umlx5h/llplayer":[4814,312],"archeb/opentrace":[4510,187],"tus/tusd":[3928,558],"karol-broda/snitch":[3535,61],"allenk/geminiwatermarktool":[3136,274],"maxpert/marmot":[2832,82],"likaia/nginxpulse":[2718,207],"turbo1123/roubao":[2428,260],"emichael/dslabs":[1798,426],"leo-arch/clifm":[1740,56],"tess1o/geopulse":[1508,71],"rabithua/rote":[1049,69],"dmcke5/hapticpad":[846,67],"shanselman/toasty":[455,27],"obra/superpowers":[328508,29200],"xai-org/x-algorithm":[34449,5542],"slopus/happy":[24874,2149],"maurosoria/dirsearch":[15132,2466],"originalankur/maptoposter":[14352,1258],"keephq/keep":[12572,1560],"ronitsingh10/finetune":[10295,429],"apple-aiml-research/ml-sharp":[9260,680],"steamdeckhomebrew/decky-loader":[7548,289],"zensical/zensical":[6281,146],"maxteabag/sqlit":[5007,185],"nguyenphutrong/quotio":[4923,332],"cavi-au/consent-o-matic":[4346,227],"simonoppowa/opennutritracker":[3051,431],"maximevandegar/papers-in-100-lines-of-code":[2918,255],"elapouya/python-docx-template":[2740,463],"lusingander/serie":[2210,72],"debugtheworldbot/keystats":[1511,64],"leekleak/traffic-light":[954,42],"inisis/onnxslim":[527,46],"nvidia/auto-ontology":[15950,1444],"twin/gatus":[12944,928],"kornia/kornia":[12450,1555],"jiafeimiao-k-cat/discimagestudio":[11000,431],"wireshark/wireshark":[10349,2277],"patch-gg/pixelfx":[9677,1247],"mg-chao/snow-shot":[7711,526],"thtbee/nectarlink":[7365,596],"egoist/mygo":[7082,461],"phone-harness/phone-harness":[6189,648],"davidhdev/canvas-ui":[5651,291],"andreafrancia/trash-cli":[4643,217],"davidmonterocrespo24/velxio":[4001,443],"da-luce/astroterm":[2601,68],"t8y2/motty":[2306,199],"spaansba/foresightjs":[2005,44],"hanxi/cups-web":[1617,201],"noniv/web-ocean":[1152,167],"mofeng2223/brimdeck":[1012,100],"ciao1019/arcmd":[727,44],"donchitos/claude-code-game-studios":[41229,5412],"h4ckf0r0day/obscura":[37833,3028],"vercel-labs/agent-desktop":[27149,2042],"googlechrome/modern-web-guidance":[27118,1172],"vincentwei1021/video-shotcraft":[23165,2111],"max-sixty/worktrunk":[12805,516],"pikvm/pikvm":[10528,581],"fei-craft/ds-bot":[9173,924],"oldcircle/geo-sleuth":[7751,951],"onehumanbeing/esp32-iphone-agent":[5432,759],"saffsanity/sill":[5169,327],"ob-f/openbot":[3762,701],"jamesondh/chimera-vocal-synth":[3407,433],"oinkvm/oink":[3312,312],"govijr/terminal-mac":[2981,214],"dozentwelve/papermorph":[2270,310],"arjun-ingole/hop":[2009,74],"oceanbase/powercontext":[1897,688],"kubai087/kubai-icons":[1420,67],"setube/github-chinese":[1110,71],"dhvanilpatel/swarm-cursors":[3869,427]}
+/*HG_STATS_END*/;
 function ghRepoKey(u){
   try{
     const x=new URL(u);
@@ -601,11 +647,15 @@ function rebuildIndex(){
   MAXI=DATA.length?Math.max.apply(null,DATA.map(r=>r[0])):0;
   CATS=[...new Set(DATA.map(r=>r[1]))];
   COUNTS={}; DATA.forEach(r=>COUNTS[r[1]]=(COUNTS[r[1]]||0)+1);
-  CATS.sort((a,b)=>COUNTS[b]-COUNTS[a]||a.localeCompare(b,'zh'));
+  /* 「其他/其它」固定排在最后，其余按数量降序 */
+  CATS.sort((a,b)=>{
+    const ea=(a==='其他'||a==='其它')?1:0, eb=(b==='其他'||b==='其它')?1:0;
+    return ea!==eb?ea-eb:(COUNTS[b]-COUNTS[a]||a.localeCompare(b,'zh'));
+  });
 }
 
 /* ========== 加载界面 ========== */
-let BOOT_PCT=0, PROBE_DONE=0, BOOT_HB=null;
+let BOOT_PCT=0, PROBE_DONE=0, BOOT_HB=null, BOOT_SHOW_TIMER=0;
 function showBoot(){
   Be('boot').classList.remove('hide');
   Be('bootHint').style.display='none'; Be('bootBtn').style.display='none';
@@ -622,7 +672,7 @@ function showBoot(){
     Be('bootPct').textContent=BOOT_PCT+'%';
   },1000);
 }
-function hideBoot(){ Be('boot').classList.add('hide'); }
+function hideBoot(){ clearTimeout(BOOT_SHOW_TIMER); Be('boot').classList.add('hide'); }
 /* 全程统一百分比：探测按实际请求数平滑推进，下载按真实文件数线性推进，只增不回退 */
 function bootProgress(pct,msg,detail){
   BOOT_PCT=Math.max(BOOT_PCT,Math.min(100,Math.round(pct)));
@@ -634,6 +684,8 @@ function bootProgress(pct,msg,detail){
 }
 function probePct(){ return 6+14*(1-Math.exp(-PROBE_DONE/10)); }
 function bootFail(e){
+  clearTimeout(BOOT_SHOW_TIMER);
+  Be('boot').classList.remove('hide');   /* 失败信息必须可见（含 200ms 内的快速失败） */
   clearInterval(BOOT_HB); BOOT_HB=null;
   Be('bootMsg').textContent=t('bootErr')+'：'+((e&&e.message)||e||'');
   Be('bootHint').textContent=t('bootHint');
@@ -666,8 +718,8 @@ function injectSeoList(){
   el.textContent=JSON.stringify(ld).replace(/</g,'\\u003c'); document.head.appendChild(el);
 }
 function finish(){
-  rebuildIndex(); ready=true;
-  document.title='HelloGitHub · 开源项目清单 | '+MAXI+' 期月刊 · '+DATA.length+' 个开源项目';
+  rebuildIndex(); ready=true; restoreView();
+  document.title=(lang==='en'?'HelloGitHub · Open Source Index | '+MAXI+' issues · '+DATA.length+' projects':'HelloGitHub · 开源项目清单 | '+MAXI+' 期月刊 · '+DATA.length+' 个开源项目');
   injectSeoList();
   applyLang(); hideBoot(); progScroll(0); updateSrcInfo();
 }
@@ -675,7 +727,10 @@ function finish(){
 /* ========== 启动：清单 → 差量拉取 md → 解析 → 缓存 ========== */
 async function boot(force){
   if(busy)return; busy=true;
-  showBoot(); Be('more').disabled=true;
+  /* 遮罩延迟 200ms 才显示：本地缓存/离线快照秒开时完全不出现，慢加载才见进度 */
+  clearTimeout(BOOT_SHOW_TIMER);
+  BOOT_SHOW_TIMER=setTimeout(()=>{if(busy)showBoot()},200);
+  Be('more').disabled=true;
   /* ---- 离线快照：直接用本地 md 解析，零网络请求，秒开 ---- */
   if(!force && window.HG_OFFLINE && window.HG_OFFLINE.md){
     try{
@@ -761,7 +816,7 @@ const SORT_ICONS={
 };
 const I18N={
  zh:{
-  subtitle:'开源项目清单', search:'搜索项目名、简介、链接…', clear:'清除搜索', repo:'开源项目',
+  subtitle:'开源项目清单', search:'搜索项目名、简介、链接…', clear:'清除搜索', repo:'GitHub',
   theme:'切换主题', lang:'切换语言', cats:'项目分类', allCats:'全部项目',
   allIssues:'全部期数', calOpen:'往期月刊',
   calTitle:'往期月刊', calSub:'按月份查看',
@@ -769,22 +824,22 @@ const I18N={
   noMonth:'暂无',
   issuePre:'第', issuePost:'期', issuePh:'期数', jumpTip:'输入期数后按回车跳转', stepDown:'上一期', stepUp:'下一期',
   sortTip:'排序方式', sortDefault:'默认', sortStar:'Star', sortForks:'Forks',
-  total:'共 {n} 个项目', shown:' · 已显示 {n}', issueMeta:'第 {n} 期', share:'分享', pubMonth:'发布于 {y} 年 {m} 月',
+  total:'共 {n} 个项目', issueCount:' · 本期 {n} 个', shown:' · 已显示 {n}', issueMeta:'第 {n} 期', detail:'详情', site:'官网', share:'分享', pubMonth:'发布于 {y} 年 {m} 月',
   byHome:'打开 @{n} 的用户主页', onlyIssue:'只查看第 {n} 期',
   empty:'没有匹配的项目，换个关键词或筛选条件试试',
   more:'下滑自动加载（还有 {n} 个）', moreAll:'已显示全部 {n} 个项目',
   overview:'数据概览', projects:'个项目', issues:'期月刊', categories:'个分类',
-  hot:'热门分类', tips:'小贴士',
+  tips:'小贴士', galaxy:'星云导航', starRank:'排行榜', viewAll:'查看更多',
   tipKeys:'按 {k} 快速聚焦搜索框；点击卡片可在 GitHub 打开项目。', tipData:'数据实时来自 {repo} 官方仓库的月刊（第 1～{max} 期），按最新在前排列。',
   toTop:'回到顶部',
   stepIndex:'正在获取 GitHub 仓库文件清单并检测最新期数…', stepProbe:'正在检测第 {n} 期之后的新月刊…', stepFetch:'正在读取月刊 Markdown…', stepParse:'正在解析项目数据…', stepDone:'数据加载完成',
-  fromCache:'已使用本地缓存', offlineSrc:'本地离线快照', bootErr:'数据加载失败', bootEmpty:'未能读取到任何项目数据',
+  fromCache:'已使用本地缓存', offlineSrc:'本地离线快照', bootErr:'数据加载失败', bootEmpty:'未能读取到任何项目数据', viewOrigin:'查看原始图片', viewIcon:'查看图标',
   bootHint:'请检查网络能否访问 GitHub / jsDelivr。若以 file:// 本地文件方式打开，建议改用本地 HTTP 服务访问；也可以稍后重试。',
   retry:'重新加载', source:'数据来源', synced:'最近同步',
   justNow:'刚刚', minAgo:' 分钟前', today:'今天', rows:'个项目'
  },
  en:{
-  subtitle:'Open Source Index', search:'Search name, description or link…', clear:'Clear search', repo:'Open Source',
+  subtitle:'Open Source Index', search:'Search name, description or link…', clear:'Clear search', repo:'GitHub',
   theme:'Toggle theme', lang:'Switch language', cats:'Categories', allCats:'All projects',
   allIssues:'All issues', calOpen:'Past issues',
   calTitle:'Past issues', calSub:'Browse by month',
@@ -792,16 +847,16 @@ const I18N={
   noMonth:'None',
   issuePre:'No.', issuePost:'', issuePh:'No.', jumpTip:'Type an issue number and press Enter', stepDown:'Previous issue', stepUp:'Next issue',
   sortTip:'Sort by', sortDefault:'Default', sortStar:'Star', sortForks:'Forks',
-  total:'{n} projects', shown:' · showing {n}', issueMeta:'Issue {n}', share:'by', pubMonth:'Published {y}-{m}',
+  total:'{n} projects', issueCount:' · {n} in this issue', shown:' · showing {n}', issueMeta:'Issue {n}', detail:'Details', site:'Website', share:'by', pubMonth:'Published {y}-{m}',
   byHome:'Open @{n} profile', onlyIssue:'Show Issue {n} only',
   empty:'No matching projects. Try another keyword or filter.',
   more:'Scroll to load more ({n} left)', moreAll:'All {n} projects shown',
   overview:'Overview', projects:'projects', issues:'issues', categories:'categories',
-  hot:'Top categories', tips:'Tips',
+  tips:'Tips', galaxy:'Xingyun Nav', starRank:'Leaderboard', viewAll:'View all',
   tipKeys:'Press {k} to focus search; click a card to open it on GitHub.', tipData:'Live data from {repo} issues 1–{max}, newest first.',
   toTop:'Back to top',
   stepIndex:'Fetching GitHub file list and probing latest issues…', stepProbe:'Probing for new issues after No.{n}…', stepFetch:'Reading issue Markdown files…', stepParse:'Parsing projects…', stepDone:'Data loaded',
-  fromCache:'Loaded from local cache', offlineSrc:'Offline snapshot', bootErr:'Failed to load data', bootEmpty:'No project data could be read',
+  fromCache:'Loaded from local cache', offlineSrc:'Offline snapshot', bootErr:'Failed to load data', bootEmpty:'No project data could be read', viewOrigin:'View original image', viewIcon:'View icon',
   bootHint:'Check that GitHub / jsDelivr is reachable. If opened via file://, try serving this page over a local HTTP server, or retry later.',
   retry:'Retry', source:'Source', synced:'Last sync',
   justNow:'just now', minAgo:' min ago', today:'Today', rows:'items'
@@ -810,6 +865,38 @@ const I18N={
 const CAT_EN={'其它':'Others','开源书籍':'Books','人工智能':'AI','JavaScript 项目':'JavaScript','Python 项目':'Python','Go 项目':'Go','Java 项目':'Java','C++ 项目':'C++','C 项目':'C','C# 项目':'C#','Swift 项目':'Swift','Rust 项目':'Rust','Kotlin 项目':'Kotlin','CSS 项目':'CSS','PHP 项目':'PHP','Objective-C 项目':'Objective-C','Ruby 项目':'Ruby','Skills':'Skills'};
 let lang=localStorage.getItem('hg-lang')||'zh';
 function t(k,vars){const d=I18N[lang]||I18N.zh;let s=Object.prototype.hasOwnProperty.call(d,k)?d[k]:k;if(vars)for(const p in vars)s=s.replace('{'+p+'}',vars[p]);return s}
+/* 分类图标：语言类用品牌色字母徽标，概念类用线性图标 */
+const CAT_BADGE={
+  'JavaScript':['JS','#c99400'],'Python':['Py','#3a7bb8'],'Go':['Go','#0b9fc0'],
+  'Java':['Ja','#d2691e'],'C++':['C+','#00599c'],'C':['C','#5b6bb8'],'C#':['C#','#7c3a9d'],
+  'Swift':['Sw','#f05138'],'Rust':['Rs','#b7410e'],'Kotlin':['Kt','#7f52ff'],
+  'CSS':['CS','#2d6cdf'],'PHP':['Ph','#6a76b4'],'Objective-C':['OC','#3b82f6'],'Ruby':['Rb','#cc342d']
+};
+const CAT_GLYPH={
+  '其它':'<circle cx="3.9" cy="8" r="1.15" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r="1.15" fill="currentColor" stroke="none"/><circle cx="12.1" cy="8" r="1.15" fill="currentColor" stroke="none"/>',
+  '人工智能':'<path d="M8 2.4l1.25 3.05L12.3 6.7 9.25 7.95 8 11l-1.25-3.05L3.7 6.7l3.05-1.25z"/><path d="M12.5 10.7l.55 1.35 1.35.55-1.35.55-.55 1.35-.55-1.35-1.35-.55 1.35-.55z"/>',
+  '开源书籍':'<path d="M8 4.5C7.05 3.62 5.65 3.2 3.4 3.2v8.2c2.25 0 3.65.42 4.6 1.3.95-.88 2.35-1.3 4.6-1.3V3.2c-2.25 0-3.65.42-4.6 1.3z"/><path d="M8 4.5v8.2"/>',
+  'Skills':'<path d="M9.1 2.2L3.7 9.1h3.2l-.8 4.7L11.5 7H8.3z"/>'
+};
+const CAT_GRID='<rect x="2.4" y="2.4" width="4.7" height="4.7" rx="1.2"/><rect x="8.9" y="2.4" width="4.7" height="4.7" rx="1.2"/><rect x="2.4" y="8.9" width="4.7" height="4.7" rx="1.2"/><rect x="8.9" y="8.9" width="4.7" height="4.7" rx="1.2"/>';
+function catIcon(c){
+  const key=(c||'').replace(/\s*项目$/,'').trim();
+  let inner;
+  if(!c){
+    inner=CAT_GRID;
+  }else if(CAT_BADGE[key]){
+    const b=CAT_BADGE[key], txt=b[0];
+    const fs=txt.length>1?8.8:10.2, bl=txt.length>1?11.0:11.5;
+    inner='<rect class="bd" x="0" y="0" width="16" height="16" rx="4.6" stroke="none"/>'
+      +'<text class="tx" x="8" y="'+bl+'" text-anchor="middle" stroke="none" font-size="'+fs
+      +'" font-weight="700" font-family="ui-sans-serif,-apple-system,\'Segoe UI\',Roboto,sans-serif" letter-spacing="-.2">'+esc(txt)+'</text>';
+  }else{
+    inner=CAT_GLYPH[c]||'<path d="M5.7 5.4L3.4 8l2.3 2.6M10.3 5.4L12.6 8l-2.3 2.6"/>';
+  }
+  const brand=CAT_BADGE[key]?CAT_BADGE[key][1]:'';
+  return '<span class="cat-ico"'+(brand?' style="--brand:'+brand+'"':'')
+    +'><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'+inner+'</svg></span>';
+}
 function catName(c){return lang==='en'?(CAT_EN[c]||c):c}
 let MAXI = 0, CATS = [], COUNTS = {};
 let cat='', issue='', jump=0, curIssue=0, q='', limit=50, view=[], sortBy='default';
@@ -817,8 +904,33 @@ let cat='', issue='', jump=0, curIssue=0, q='', limit=50, view=[], sortBy='defau
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function linkify(s){s=esc(s);return s.replace(/\[([^\]]+)\]\(([^)]+)\)/g,(_,t,u)=>'<a href="'+u+'" target="_blank" rel="noopener">'+t+'</a>')}
 function hue(str){let h=0;for(let i=0;i<str.length;i++)h=(h*31+str.charCodeAt(i))%360;return h}
-function imgOk(img){img.classList.add('ok')}
-function imgFail(img){if(img.parentNode)img.parentNode.removeChild(img)}
+function imgOk(img){
+  if(img.dataset.local)img.classList.add('instant');   /* 本地缓存图标直接显示，不走淡入 */
+  img.classList.add('ok')
+}
+function imgFail(img){
+  const fb=img.dataset.fb;   /* 本地图标加载失败 → 回退原始 URL，再失败才移除 */
+  if(fb&&!img.dataset.fbUsed){img.dataset.fbUsed='1';img.src=fb;return}
+  if(img.parentNode)img.parentNode.removeChild(img)
+}
+/* 点击图标查看原图：服务端探测可用源(含 img5/main 迁移变体)后 302 跳转 */
+function iconRawHref(u){
+  try{
+    if(location.protocol==='file:')return u;
+    return 'api/icon_raw?url='+encodeURIComponent(u);
+  }catch(e){return u}
+}
+/* 卡片缩略图走服务端按需缓存接口：服务端按 URL 哈希即时生成/命中本地缓存，
+   同一项目永远是同一个图标；失败(data-fb)回退原始 URL。
+   v=图标质量版本号，参数变更可强制刷新浏览器旧缓存。
+   file:// 直开无服务端，直接用原始 URL。 */
+const ICON_VER=3;   /* v1=64px, v2=128px, v3=256px */
+function localIconSrc(u){
+  try{
+    if(location.protocol==='file:')return '';
+    return 'api/icon?url='+encodeURIComponent(u)+'&v='+ICON_VER;
+  }catch(e){return ''}
+}
 /* 月刊第 1 期发布于 2016-04-28，此后每月 28 号更新一期。
    已按官网 volume/01(2016-04)、volume/34(2019-01)、volume/127(2026-10) 核对。 */
 function issueMonth(n){
@@ -835,9 +947,39 @@ function initStatic(){
   $('s3').textContent=CATS.length;
   $('jump').max=MAXI;
   document.querySelector('[data-i18n="subtitle"]').textContent=t('subtitle')+' · '+MAXI+' '+(lang==='zh'?'期':'issues');
-  const hotCats=CATS.filter(c=>c!=='其它'&&c!=='其他').slice(0,8);
-  const max=COUNTS[hotCats[0]];
-  $('hot').innerHTML=hotCats.map(c=>'<a data-cat="'+esc(c)+'"><div class="top"><span>'+esc(catName(c))+'</span><span>'+COUNTS[c]+'</span></div><div class="bar"><i style="width:'+(COUNTS[c]/max*100).toFixed(1)+'%"></i></div></a>').join('');
+  renderRank();
+}
+/* 右侧 Star 排行：只取「最近 3 个月（含当期）」收录的项目，取 Star 最高的 8 个 */
+function renderRank(){
+  const el=$('rank'); if(!el)return;
+  const ico='<svg viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.3l2 4.1 4.5.7-3.2 3.2.8 4.5L8 11.6 3.9 13.8l.8-4.5L1.5 6.1 6 5.4z"/></svg>';
+  /* 近 3 个月：以最新一期为基准往前推 2 期（第 N 期 ≈ 当月，N-2 ≈ 两个月前） */
+  const lo=issueMonth(Math.max(1,MAXI-2));
+  const recent={};
+  for(let i=0;i<DATA.length;i++){
+    const r=DATA[i];
+    if(issueMonth(+r[0])<lo)continue;
+    const k=ghRepoKey(r[4]);
+    if(k)recent[k]=1;
+  }
+  let pool=Object.keys(GH_STATS).filter(k=>recent[k]);
+  if(!pool.length)pool=Object.keys(GH_STATS);   /* 兜底：数据缺失时退回全量 */
+  const arr=pool.map(k=>({repo:k,s:+GH_STATS[k][0]||0}))
+    .filter(x=>x.s>0).sort((a,b)=>b.s-a.s).slice(0,8);
+  /* 仓库同名时补上 owner，避免出现两个一样的名字 */
+  const dup={};
+  arr.forEach(x=>{const n=x.repo.split('/')[1]||x.repo;dup[n]=(dup[n]||0)+1});
+  const max=arr.length?arr[0].s:0;
+  el.innerHTML=arr.map((x,i)=>{
+    const name=x.repo.split('/')[1]||x.repo;
+    const label=dup[name]>1?x.repo:name;
+    const pct=max>0?Math.max(4,Math.round(x.s/max*100)):0;
+    return '<a href="https://github.com/'+esc(x.repo)+'" target="_blank" rel="noopener" title="'+esc(x.repo)+' · '+x.s+' Stars">'
+      +'<div class="top"><span class="nm"><span class="no">'+(i+1)+'</span>'+esc(label)+'</span>'
+      +'<span class="st">'+ico+fmtCount(x.s)+'</span></div>'
+      +'<div class="bar"><i style="width:'+pct+'%"></i></div></a>';
+  }).join('');
+  const more=$('rankMore'); if(more)more.href='/stars?lang='+(lang==='en'?'en':'zh');
 }
 function syncChips(){
   document.querySelectorAll('#cats [data-cat]').forEach(x=>x.classList.toggle('on',x.dataset.cat===cat));
@@ -854,7 +996,7 @@ function stepJump(d){
   let v=parseInt(el.value,10);
   if(!v||v<1)v=0;
   v=Math.max(1,Math.min(max,v+d));
-  el.value=v;curIssue=v;jump=v;issue='';apply();
+  el.value=v;curIssue=v;jump=v;issue='';saveView();apply();
   progScroll(0);
 }
 /* 让输入框/高亮跟随页面滚动到当前正在看的期数 */
@@ -869,21 +1011,40 @@ function scrollToIssueCard(){
   const n=+hit.dataset.issue;
   if(n>=1&&n<=MAXI&&n!==curIssue){
     curIssue=n;
-    if(document.activeElement!==$('jump'))$('jump').value=n;
+    if(document.activeElement!==$('jump')){$('jump').value=n;updateResultMeta()}
   }
 }
-function setCat(c){cat=c;apply();progScroll(0)}
-function setIssue(v){issue=String(v);jump=0;$('jump').value='';apply();progScroll(0)}
+function setCat(c){cat=c;saveView();apply();progScroll(0)}
+function setIssue(v){issue=String(v);jump=0;$('jump').value='';saveView();apply();progScroll(0)}
 function commitJump(){
   const v=parseInt($('jump').value,10);
   jump=(v>=1&&v<=MAXI)?v:0;issue='';
-  apply();progScroll(0);
+  saveView();apply();progScroll(0);
 }
 function shownIssue(){return parseInt($('jump').value,10)||curIssue||jump||MAXI}
 function activeIssue(){return curIssue||jump||MAXI}
+/* ========== 视图状态持久化：分类/期数/排序写入 localStorage，刷新后保留 ========== */
+function saveView(){
+  try{localStorage.setItem('hg-view',JSON.stringify({cat:cat,issue:issue,jump:jump,sortBy:sortBy}))}catch(e){}
+}
+function restoreView(){
+  try{
+    const v=JSON.parse(localStorage.getItem('hg-view')||'null');
+    if(!v)return;
+    const max=MAXI||0;
+    if(v.cat===''||CATS.indexOf(v.cat)>=0)cat=v.cat||'';
+    if(['default','star','forks'].indexOf(v.sortBy)>=0)sortBy=v.sortBy;
+    const ji=parseInt(v.issue,10);
+    if(ji>=1&&ji<=max){issue=String(ji);curIssue=ji}
+    else{
+      const jn=parseInt(v.jump,10);
+      if(jn>=1&&jn<=max){jump=jn;curIssue=jn}
+    }
+  }catch(e){}
+}
 function initFilters(){
-  $('cats').innerHTML='<a data-cat="" class="on">'+t('allCats')+' <span class="count">'+DATA.length+'</span></a>'
-    +CATS.map(c=>'<a data-cat="'+esc(c)+'"><span>'+esc(catName(c))+'</span><span class="count">'+COUNTS[c]+'</span></a>').join('');
+  $('cats').innerHTML='<a data-cat="" class="on">'+catIcon('')+t('allCats')+' <span class="count">'+DATA.length+'</span></a>'
+    +CATS.map(c=>'<a data-cat="'+esc(c)+'">'+catIcon(c)+'<span>'+esc(catName(c))+'</span><span class="count">'+COUNTS[c]+'</span></a>').join('');
   $('issues').innerHTML='<a data-issue="" class="ichip on">'+t('allIssues')+'</a>'
     +'<a data-cal class="ichip i-open" data-i18n-title="calTitle" title="'+esc(t('calTitle'))+'">'+ICON_CAL+'<span>'+t('calOpen')+'</span></a>';
   syncChips();
@@ -972,17 +1133,36 @@ function apply(){
   render();
   scrollToIssueCard();
 }
+/* 结果行文案（共 N 个 / 本期 N 个 / 已显示 N）：期数一变就要跟着重算，所以单独拆出来 */
+function updateResultMeta(){
+  if(!ready)return;
+  const items=Math.min(limit,view.length);
+  /* 「本期 N 个」= 当前选中（正在看）的那一期在当前筛选下命中的项目数；不是最新一期，选往期也照样展示 */
+  const raw=parseInt($('jump').value,10);
+  const ti=(raw>=1&&raw<=MAXI)?raw:(activeIssue()||MAXI);
+  let thisCnt=0;
+  for(let i=0;i<view.length;i++){if(+view[i][0]===ti)thisCnt++}
+  $('result').innerHTML=t('total',{n:view.length})+(view.length?t('issueCount',{n:thisCnt}):'')
+    +(view.length?t('shown',{n:items}):'');
+}
 function render(){
   if(!ready)return;
   const items=view.slice(0,limit);
   const dark=document.documentElement.classList.contains('dark');
-  $('result').innerHTML=t('total',{n:view.length})+(view.length?t('shown',{n:items.length}):'');
+  updateResultMeta();
   $('list').innerHTML=items.length?items.map(r=>{
     const nm=nameOf(r),dsc=descOf(r);
     const initial=esc(nm.charAt(0)||'?'),color='hsl('+hue(nm)+','+(dark?'48%':'42%')+','+(dark?'46%':'52%')+')';
     const imgSrc=r[7];
-    const thumb='<div class="thumb"><div class="ph" style="background:'+color+'">'+initial+'</div>'
-      +(imgSrc?'<img src="'+esc(imgSrc)+'" alt="" loading="lazy" onload="imgOk(this)" onerror="imgFail(this)">':'')+'</div>';
+    /* 图标种子：有首图用首图 URL；无图项目用项目 URL 生成 identicon（不再是字母占位） */
+    const identUrl=imgSrc||r[4];
+    const liSrc=identUrl?localIconSrc(identUrl):'';
+    const fbAttr=(liSrc&&imgSrc)?' data-fb="'+esc(imgSrc)+'"':'';
+    const thumbInner='<div class="ph" style="background:'+color+'">'+initial+'</div>'
+      +(identUrl?'<img src="'+esc(liSrc||identUrl)+'"'+fbAttr+(liSrc?' data-local="1"':'')+' alt="" loading="lazy" onload="imgOk(this)" onerror="imgFail(this)">':'');
+    /* 点击图标 → 当页弹窗：有图看原图(服务端探测可用源)，无图看放大的 identicon */
+    const viewUrl=imgSrc?iconRawHref(imgSrc):(liSrc||'');
+    const thumb='<div class="thumb"'+(viewUrl?' data-view="'+esc(viewUrl)+'" title="'+(imgSrc?t('viewOrigin'):t('viewIcon'))+'"':'')+'>'+thumbInner+'</div>';
     let [tag,detail]=splitDesc(dsc);
     if(!detail.trim()){detail=tag;tag='';}   /* 只有一句话概括时，把这句话下沉为描述行 */
     const ym=issueMonth(+r[0]), issueN=+r[0];
@@ -994,14 +1174,22 @@ function render(){
     }
     const jTitle=esc(t('onlyIssue',{n:issueN})+' · '+t('pubMonth',{y:ym.slice(0,4),m:ym.slice(5)}));
     const st=GH_STATS[ghRepoKey(r[4])];
-    const stats=st?'<span class="stats"><span class="stat star" title="GitHub Stars"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.3l2 4.1 4.5.7-3.2 3.2.8 4.5L8 11.6 3.9 13.8l.8-4.5L1.5 6.1 6 5.4z"/></svg>'+fmtCount(st[0])+'</span>'
+    /* 项目官网：脚本 scripts/fetch_sites.py 抓 GitHub 仓库 About 里的 Website，缓存到 data/sites.js；入口放在 Star 左侧 */
+    const siteUrl=((window.HG_SITES||{})[ghRepoKey(r[4])]||'').trim();
+    const site=siteUrl?'<a class="meta-site" href="'+esc(siteUrl)+'" target="_blank" rel="noopener" title="'+t('site')+' · '+esc(siteUrl)+'">'
+      +'<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="5.6"/><path d="M2.6 8h10.8M8 2.4c1.6 1.7 2.4 3.6 2.4 5.6S9.6 12.3 8 13.6C6.4 11.9 5.6 10 5.6 8S6.4 4.1 8 2.4z"/></svg>'
+      +t('site')+'</a>':'';
+    const stats=st?'<span class="stats">'+'<span class="stat star" title="GitHub Stars"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.3l2 4.1 4.5.7-3.2 3.2.8 4.5L8 11.6 3.9 13.8l.8-4.5L1.5 6.1 6 5.4z"/></svg>'+fmtCount(st[0])+'</span>'
       +'<span class="stat fork" title="GitHub Forks"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="4" cy="3" r="1.8"/><circle cx="12" cy="3" r="1.8"/><circle cx="8" cy="13" r="1.8"/><path d="M4 4.8v2.4c0 1 1 1.8 2 1.8h4c1 0 2-.8 2-1.8V4.8M8 9v2.2"/></svg>'+fmtCount(st[1])+'</span></span>':'';
     return '<div class="card" data-url="'+esc(r[4])+'" data-issue="'+issueN+'">'+thumb+'<div class="body">'
       +'<div class="line1"><a class="name" href="'+esc(r[4])+'" target="_blank" rel="noopener">'+esc(nm)+'</a><span class="badge">'+esc(catName(r[1]))+'</span>'+(tag?'<span class="tagline">'+esc(tag)+'</span>':'')+'</div>'
       +(detail?'<div class="detail" title="'+esc(dsc)+'">'+linkify(detail)+'</div>':'')
       +'<div class="meta"><span>#'+r[2]+by+'</span>'
       +'<a href="#" data-jump="'+issueN+'" title="'+jTitle+'">'+t('issueMeta',{n:r[0]})+'</a>'
-      +'<a href="#" data-jump="'+issueN+'" title="'+jTitle+'">'+ym+'</a>'+stats+'</div></div></div>';
+      +'<a href="#" data-jump="'+issueN+'" title="'+jTitle+'">'+ym+'</a>'
+      +'<a href="/md?issue='+issueN+'&lang='+(lang==='en'?'en':'zh')+'#p-'+r[2]+'" target="_blank" rel="noopener" title="'+t('detail')+' · '+t('issueMeta',{n:issueN})+' · '+esc(nm)+'" class="meta-detail">'
+      +'<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M1.6 8S3.8 3.6 8 3.6 14.4 8 14.4 8 12.2 12.4 8 12.4 1.6 8 1.6 8z"/><circle cx="8" cy="8" r="2"/></svg>'+t('detail')+'</a>'
+      +site+stats+'</div></div></div>';
   }).join(''):'<div class="empty">'+t('empty')+'</div>';
   $('more').disabled=items.length>=view.length;
   $('more').textContent=items.length>=view.length?t('moreAll',{n:view.length}):t('more',{n:view.length-items.length});
@@ -1012,6 +1200,7 @@ function applyLang(){
   document.querySelectorAll('[data-i18n-ph]').forEach(el=>el.placeholder=t(el.dataset.i18nPh));
   document.querySelectorAll('[data-i18n-title]').forEach(el=>el.title=t(el.dataset.i18nTitle));
   document.querySelectorAll('[data-i18n-aria]').forEach(el=>el.setAttribute('aria-label',t(el.dataset.i18nAria)));
+  document.querySelectorAll('[data-i18n-alt]').forEach(el=>el.setAttribute('alt',t(el.dataset.i18nAlt)));
   const repoLink='<a href="https://github.com/521xueweihan/HelloGitHub.git" target="_blank" rel="noopener">HelloGitHub</a>';
   $('tipKeys').innerHTML=t('tipKeys').replace('{k}','<code>/</code>');
   $('tipData').innerHTML=t('tipData').replace('{repo}',repoLink).replace('{max}',MAXI);
@@ -1046,7 +1235,7 @@ $('sortBtn').addEventListener('click',e=>{e.stopPropagation();setSortMenu($('sor
 $('sortMenu').addEventListener('click',e=>{
   e.stopPropagation();
   const o=e.target.closest('.sort-opt');if(!o)return;
-  sortBy=o.dataset.sort;updateSortBtn();setSortMenu(false);apply();progScroll(0);
+  sortBy=o.dataset.sort;saveView();updateSortBtn();setSortMenu(false);apply();progScroll(0);
 });
 document.addEventListener('click',()=>{if(!$('sortMenu').hidden)setSortMenu(false)});
 $('clearQ').addEventListener('click',()=>{$('q').value='';apply();progScroll(0);$('q').focus()});
@@ -1055,7 +1244,12 @@ $('jump').addEventListener('keydown',e=>{
   else if(e.key==='ArrowUp'){e.preventDefault();stepJump(1)}
   else if(e.key==='ArrowDown'){e.preventDefault();stepJump(-1)}
 });
-$('jump').addEventListener('input',syncChips);
+let metaTimer=0;
+$('jump').addEventListener('input',()=>{
+  syncChips();
+  /* 期数一改就得重算「本期 N 个」；打字过程中防抖，避免中途出现 0 闪烁 */
+  clearTimeout(metaTimer);metaTimer=setTimeout(updateResultMeta,240);
+});
 $('jump').addEventListener('change',commitJump);
 $('stepDown').addEventListener('click',()=>stepJump(-1));
 $('stepUp').addEventListener('click',()=>stepJump(1));
@@ -1066,10 +1260,36 @@ const moreObserver=new IntersectionObserver(es=>{
   setTimeout(()=>{loading=false},120);
 },{rootMargin:'600px 0px'});
 moreObserver.observe($('more'));
-$('list').addEventListener('click',e=>{if(e.target.closest('a'))return;const it=e.target.closest('[data-url]');if(it)window.open(it.dataset.url,'_blank')});
+$('list').addEventListener('click',e=>{
+  const t=e.target.closest('.thumb');
+  if(t&&t.dataset.view){e.preventDefault();e.stopPropagation();openRawImage(t.dataset.view);return}
+  if(e.target.closest('a'))return;
+  const it=e.target.closest('[data-url]');
+  if(it)window.open(it.dataset.url,'_blank')
+});
+
+/* ========== 原图查看弹窗：点击卡片图标当页放大查看 ========== */
+function openRawImage(u){
+  const box=Be('imgview'),img=Be('imgviewImg');
+  box.classList.remove('hide');
+  box.classList.add('loading');
+  img.classList.remove('ok');
+  img.removeAttribute('src');
+  img.alt=t('viewOrigin');
+  img.onload=()=>{img.classList.add('ok');box.classList.remove('loading')};
+  img.onerror=()=>{box.classList.remove('loading');closeRawImage()};
+  img.src=u;
+}
+function closeRawImage(){
+  Be('imgview').classList.add('hide');
+  Be('imgview').classList.remove('loading');
+  Be('imgviewImg').removeAttribute('src');
+}
+Be('imgview').addEventListener('click',closeRawImage);
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!Be('imgview').classList.contains('hide'))closeRawImage()});
 $('theme').addEventListener('click',()=>{const dark=document.documentElement.classList.toggle('dark');updateThemeText();render();if(calMode)$('calInline').innerHTML=calHtml();localStorage.setItem('hg-theme',dark?'dark':'light')});
 $('lang').addEventListener('click',()=>{lang=lang==='zh'?'en':'zh';applyLang()});
-$('home').addEventListener('click',e=>{e.preventDefault();cat='';issue='';jump=0;curIssue=MAXI;$('q').value='';$('jump').value=MAXI;apply();progScroll(0)});
+$('home').addEventListener('click',e=>{e.preventDefault();cat='';issue='';jump=0;curIssue=MAXI;$('q').value='';$('jump').value=MAXI;saveView();apply();progScroll(0)});
 let lastY=window.scrollY,hy=0,targetHy=0,raf=null,progUntil=0;
 const MAXH=62,GAP_END=120;
 /* 程序化跳转（筛选/翻期/排序等）标记：这类 scroll 不控制 header 显隐，只有用户真实滚动才控制 */
@@ -1102,5 +1322,6 @@ $('totop').addEventListener('click',()=>progScroll(0));
 Be('bootBtn').addEventListener('click',()=>boot(true));
 initTheme();boot();
 </script>
+
 </body>
 </html>
