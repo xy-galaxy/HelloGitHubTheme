@@ -49,18 +49,21 @@
 ├── projects.html              # 单文件前端：项目首页
 ├── admin.html                 # 单文件管理后台
 ├── server.py                  # 服务端入口：页面托管 + 图标缓存 + 内置调度器 + 管理 API
+├── Dockerfile                 # Docker 镜像构建文件（内置安装 Pillow / curl）
+├── docker-compose.yml         # Docker 编排：端口 / 挂载 / 环境变量 / 健康检查
 ├── 启动服务.bat / 停止服务.bat  # Windows 一键启动 / 停止（127.0.0.1:8080）
 ├── scripts/
-│   ├── fetch_offline.py       # md 增量同步，生成 data/offline.js
-│   ├── update_gh_stats.py     # Star/Forks 全量抓取（curl 子进程），写回 projects.html
+│   ├── fetch_offline.py       # md 增量同步，生成 data/offline.js（jsdelivr 镜像优先）
+│   ├── update_gh_stats.py     # Star/Forks 全量抓取（curl 子进程），写回 projects.html 与 data/gh_stats.json
 │   ├── fetch_sites.py         # 项目官网抓取（GitHub About → Website），断点续跑
 │   ├── issue_stats.py         # 每期统计（项目数 / Star 覆盖 / 官网数量等），供后台表格使用
 │   ├── data_inventory.py      # data 目录盘点
 │   ├── repos.json             # 仓库清单（抓取依赖）
 │   └── crontab.example        # 外部 crontab 配置示例
-└── data/                      # 运行时生成，不入库
+└── data/                      # 运行时生成，不入库（Docker 中挂载为持久卷）
     ├── offline.js             # md 快照（页面优先读取）
     ├── manifest.json          # 文件树 sha 与同步记录
+    ├── gh_stats.json          # Star/Forks 快照持久化副本（容器重建后排行榜不丢）
     ├── sites.json / sites.js  # 官网缓存（sites.js 供前端 window.HG_SITES 读取）
     ├── admin_config.json      # 调度器配置（cron / 开关）
     ├── icons/                 # 按期归档的项目图标（webp / svg + .index 扁平索引）
@@ -69,18 +72,24 @@
 
 ## 快速开始
 
-环境要求：Python 3（仅标准库，无需 pip 安装依赖）。
+环境要求：Python 3（仅标准库，无需 pip 安装依赖；WebP 图标压缩建议装 Pillow）。
+
+仓库地址（双端同步，国内服务器拉取建议用 Gitee）：
+
+- Gitee：`https://gitee.com/onlyzy/hello-git-hub-theme.git`
+- GitHub：`https://github.com/xy-galaxy/HelloGitHubTheme.git`
 
 ### Windows
 
 双击 `启动服务.bat`（监听 127.0.0.1:8080），`停止服务.bat` 停止。
 
-### Linux / macOS
+### Linux / macOS（直接跑）
 
 ```bash
-# 1. 克隆仓库（首次部署不需要 data/ 目录）
-git clone https://gitee.com/onlyzy/hello-git-hub-theme.git
-cd hello-git-hub-theme
+# 1. 克隆仓库（首次部署不需要 data/ 目录，二选一）
+git clone https://gitee.com/onlyzy/hello-git-hub-theme.git HelloGitHubTheme   # Gitee（国内推荐）
+# git clone https://github.com/xy-galaxy/HelloGitHubTheme.git HelloGitHubTheme  # GitHub
+cd HelloGitHubTheme
 
 # 2. 启动服务（默认监听 0.0.0.0:8080）
 ADMIN_TOKEN=你的后台密码 nohup python3 server.py >> data/server.log 2>&1 &
@@ -89,6 +98,47 @@ ADMIN_TOKEN=你的后台密码 nohup python3 server.py >> data/server.log 2>&1 &
 #    md 每天 09:00 · Star/Forks 每天 03:00 · 官网同步每天 02:00
 #    时间与开关可在 /admin「定时任务」页修改
 ```
+
+### Docker 部署（Linux / 宝塔）
+
+镜像内已装好 Pillow（WebP 图标压缩）与 curl（抓取子进程），apt/pip 源走腾讯云镜像，国内服务器构建快。
+
+**方式一：直接 docker 命令**
+
+```bash
+git clone https://gitee.com/onlyzy/hello-git-hub-theme.git HelloGitHubTheme
+cd HelloGitHubTheme
+
+docker build -t hellogithubtheme:latest .
+docker run -d \
+  --name hellogithubtheme \
+  --restart unless-stopped \
+  -p 8080:8080 \
+  -e TZ=Asia/Shanghai \
+  -e ADMIN_TOKEN=你的后台密码 \
+  -v $(pwd)/data:/app/data \
+  hellogithubtheme:latest
+```
+
+**方式二：Docker Compose 编排（推荐，宝塔 Docker → 编排 可直接粘贴 `docker-compose.yml` 内容）**
+
+```bash
+git clone https://gitee.com/onlyzy/hello-git-hub-theme.git HelloGitHubTheme
+cd HelloGitHubTheme
+docker compose up -d          # 首次自动构建并启动
+docker compose logs -f        # 看日志
+docker compose down           # 停止
+docker compose up -d --build  # 更新代码后重建
+```
+
+部署要点：
+
+- **数据持久化**：`./data` 挂载为 `/app/data`，重建容器不丢缓存、图标、后台配置与 Star/Forks 快照
+- **环境变量**：`ADMIN_TOKEN`（后台密码，务必覆盖默认值 `888`）、`SYNC_TOKEN`（可选，远程手动刷新令牌）、`ICON_WORKERS`（图标下载并发，默认 32）
+- **GitHub 加速**：抓取类任务可配 `GH_TOKEN`（Star/Forks 与官网抓取都支持，认证后配额大幅放宽）
+- **健康检查**：内置 `/api/status` 探活，首次启动自动抓数据，给几分钟预热
+- **反向代理**：建议宝塔建站反代到 `127.0.0.1:8080` 并配 SSL，之后可把端口映射改成 `127.0.0.1:8080:8080` 只监听本机
+- **代码更新**：本地 `git push` → 服务器 `git pull` → `docker compose up -d --build`
 
 首次启动时若 `data/offline.js` 不存在，服务会在后台立即抓取全部 md（各期中英双份）。抓取期间页面通过前端在线回退加载 GitHub 数据，抓完后刷新即走本地缓存。
 
@@ -107,7 +157,7 @@ python3 server.py --no-scheduler   # 关闭内置调度器（改用外部 cronta
 | 任务 | 脚本 | 默认时间 | 说明 |
 |------|------|----------|------|
 | md 数据同步 | `fetch_offline.py --if-stale 20` | 每天 09:00 | 刷新 GitHub 文件树发现新一期，按 sha 只下变化文件，重建 `offline.js` |
-| Star / Forks 抓取 | `update_gh_stats.py` | 每天 03:00 | 全量抓取约 25~40 分钟，写回 `projects.html` 的 `GH_STATS` 快照 |
+| Star / Forks 抓取 | `update_gh_stats.py` | 每天 03:00 | 全量抓取约 25~40 分钟，写回 `projects.html` 的 `GH_STATS` 快照并同步落盘 `data/gh_stats.json` |
 | 项目官网同步 | `fetch_sites.py` | 每天 02:00 | 增量补齐还没抓到官网的项目，命中 API 限额自动停，下次续跑 |
 
 每个任务都可在后台「定时任务」页**立即执行**或**终止执行**；数据管理页还支持按期同步。
@@ -126,6 +176,15 @@ python3 scripts/fetch_sites.py --issues 126-128  # 只抓指定期
 python3 scripts/fetch_sites.py --all             # 补齐全部（无 token 时受 60 次/小时限额）
 GH_TOKEN=ghp_xxx python3 scripts/fetch_sites.py --all   # 带 token（5000 次/小时）约 1 小时全量完成
 python3 scripts/fetch_sites.py --refresh-days 90 # 超过 90 天的结果重抓
+
+# Star / Forks 抓取（限流时自动等待，断点续跑）
+python3 scripts/update_gh_stats.py               # 续抓未完成的仓库
+python3 scripts/update_gh_stats.py --force       # 强制全量重抓（定时任务用）
+GH_TOKEN=ghp_xxx python3 scripts/update_gh_stats.py --force   # 带 token，限流放宽、更快
+python3 scripts/update_gh_stats.py --issues 125-128   # 只抓指定期数的仓库
+
+# 图标补抓（下载压缩为 WebP，jsdelivr 镜像优先）
+ICON_WORKERS=48 python3 scripts/fetch_offline.py --icons-only --icon-issues 0   # 全部期数一次补齐
 ```
 
 官网抓取特性：按期数从新到旧、已抓过的跳过（无官网也缓存结果）；每 10 个落盘可断点续跑；仓库 404 缓存为「不存在」，网络类失败不缓存下次自动重试；支持 `GH_TOKEN` / `GITHUB_TOKEN`。请求走 curl 子进程，不依赖第三方 HTTP 库。
@@ -148,5 +207,6 @@ SYNC_TOKEN=your-token ADMIN_TOKEN=your-password python3 server.py
 ## 说明
 
 - **图标**：默认只预抓最新一期（`--icon-issues`，0=全部），下载压缩为 256x256 WebP（GIF 取首帧），按期存 `data/icons/<期号>/webp|svg/<hash12>.ext`，隐藏扁平索引 `.index/` 供按 hash 快速查找；下载失败的 URL 生成官方风 SVG identicon 兜底（同一项目恒定），由 `/api/icon` 按需补齐遗漏。下载源含 `img5/main` 迁移变体。点击卡片缩略图经 `/api/icon_raw` 自动探测可用源后跳转查看原图。
-- **API 配额**：Star/Forks 与官网抓取依赖 GitHub API 配额（未认证 60 次/小时），三项任务的默认时间已互相错开；配额充足时建议为官网抓取配置 `GH_TOKEN`。
+- **API 配额**：Star/Forks 与官网抓取依赖 GitHub API 配额（未认证 60 次/小时），三项任务的默认时间已互相错开；配额充足时建议为两类抓取都配置 `GH_TOKEN` / `GITHUB_TOKEN`。
+- **图标下载提速**：多源候选按 jsdelivr 镜像优先、`raw.githubusercontent.com` 兜底排列，并发数默认 32，可用 `ICON_WORKERS` 环境变量调整。
 - **纯前端模式**：页面单独用浏览器打开 `projects.html` 也能工作——有 `data/offline.js` 时读本地缓存，否则回退在线 GitHub。
