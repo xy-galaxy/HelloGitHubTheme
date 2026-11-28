@@ -1,0 +1,20 @@
+services:
+  hellogithub:
+    build: .
+    image: hellogithub-pro:latest
+    container_name: hellogithub-pro
+    restart: unless-stopped
+    ports:
+      - "8080:8080"          # 宿主机端口:容器端口，按需改左边
+    environment:
+      - TZ=Asia/Shanghai
+      - ADMIN_TOKEN=888      # 管理后台密码，务必改成自己的
+      # - SYNC_TOKEN=xxx     # 手动刷新接口令牌，不设则该接口关闭
+    volumes:
+      - ./data:/app/data     # 数据持久化：重建容器不丢缓存/配置
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/status"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s      # 首次部署会自动抓数据，给足预热时间

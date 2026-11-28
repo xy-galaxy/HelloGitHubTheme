@@ -1,0 +1,17 @@
+# 构建时排除，减小镜像体积、避免敏感数据进入镜像层
+.git
+.gitignore
+.workbuddy
+__pycache__
+**/__pycache__
+*.pyc
+*.log
+data/
+data/icons/
+data/md/
+data/offline.js
+启动服务.bat
+停止服务.bat
+docker-compose.yml
+Dockerfile
+.dockerignore

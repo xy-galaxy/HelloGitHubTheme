@@ -1,0 +1,19 @@
+# HelloGitHubPro 部署镜像
+# 零第三方依赖，仅需 Python 标准库；curl 供服务端抓取子进程使用
+FROM python:3.12-slim
+
+ENV TZ=Asia/Shanghai \
+    PYTHONUNBUFFERED=1
+
+# curl: server.py 抓取脚本以 curl 子进程方式调用
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl tzdata \
+    && rm -rf /var/lib/apt/lists/* \
+    && ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
+
+WORKDIR /app
+COPY . .
+
+EXPOSE 8080
+
+CMD ["python3", "server.py", "--host", "0.0.0.0", "--port", "8080"]
