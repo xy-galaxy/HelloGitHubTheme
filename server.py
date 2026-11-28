@@ -1053,7 +1053,16 @@ _insights_cache = {'key': None, 'data': None}
 
 
 def _read_gh_stats():
-    """projects.html 内嵌的快照：/*HG_STATS_START*/ {"owner/repo": [star, fork]} /*HG_STATS_END*/"""
+    """排行榜 Star/Forks 快照：优先读 data/gh_stats.json（Docker 挂载卷，容器重建不丢），
+    不存在或为空时回退 projects.html 内嵌快照 /*HG_STATS_START*/ {"owner/repo": [star, fork]} /*HG_STATS_END*/。"""
+    try:
+        p = os.path.join(DATA, 'gh_stats.json')
+        if os.path.exists(p):
+            d = json.load(open(p, encoding='utf-8'))
+            if isinstance(d, dict) and d:
+                return d
+    except Exception:
+        pass
     try:
         s = open(HTML, encoding='utf-8').read()
         i = s.index('/*HG_STATS_START*/') + len('/*HG_STATS_START*/')

@@ -28,6 +28,10 @@ PROGRESS_FILE = os.path.join(HERE, 'stats_progress.json')
 HTML_FILE = os.path.join(ROOT, 'projects.html')
 HDR_FILE = os.path.join(HERE, '.hdr.tmp')
 BODY_FILE = os.path.join(HERE, '.body.tmp')
+STATS_JSON = os.path.join(ROOT, 'data', 'gh_stats.json')   # 持久化快照（Docker 里 data/ 是挂载卷，容器重建不丢）
+
+# 配置 GH_TOKEN 后认证限流放宽(搜索 30 次/分钟、REST 5000 次/小时)，全量抓取更快更稳
+GH_TOKEN = os.environ.get('GH_TOKEN') or os.environ.get('GITHUB_TOKEN') or ''
 
 BATCH = 20
 DELAY = 6.5
@@ -39,9 +43,16 @@ def log(*a):
     print(*a, flush=True)
 
 
+def _curl_cmd(extra):
+    cmd = ['curl', '-s'] + extra
+    if GH_TOKEN:
+        cmd += ['-H', 'Authorization: Bearer ' + GH_TOKEN]
+    return cmd
+
+
 def fetch(url):
     """用 curl 抓取,分离 header / body,避免代理返回多段头导致解析错乱。"""
-    subprocess.run(['curl', '-s', '-D', HDR_FILE, '-o', BODY_FILE, '-m', '30', url],
+    subprocess.run(_curl_cmd(['-D', HDR_FILE, '-o', BODY_FILE, '-m', '30', url]),
                    capture_output=True)
     body = open(BODY_FILE, encoding='utf-8', errors='replace').read()
     head = open(HDR_FILE, encoding='utf-8', errors='replace').read()
@@ -67,8 +78,9 @@ def fetch_rest(full):
     返回 (star, fork, err)；err 为 None 表示成功。"""
     url = 'https://api.github.com/repos/' + urllib.parse.quote(full)
     for _ in range(4):
-        subprocess.run(['curl', '-sL', '-D', HDR_FILE, '-o', BODY_FILE, '-m', '20',
-                        '-H', 'Accept: application/vnd.github+json', url], capture_output=True)
+        subprocess.run(_curl_cmd(['-sL', '-D', HDR_FILE, '-o', BODY_FILE, '-m', '20',
+                                  '-H', 'Accept: application/vnd.github+json', url]),
+                       capture_output=True)
         body = open(BODY_FILE, encoding='utf-8', errors='replace').read()
         head = open(HDR_FILE, encoding='utf-8', errors='replace').read()
         reset = None
@@ -114,6 +126,12 @@ def write_html(stats, repos):
     with open(tmp, 'w', encoding='utf-8', newline='') as f:
         f.write(new_html)
     os.replace(tmp, HTML_FILE)
+    # 同时落盘到 data/gh_stats.json：Docker 里 data/ 是挂载卷，容器重建后排行榜数据不丢
+    try:
+        os.makedirs(os.path.dirname(STATS_JSON), exist_ok=True)
+        json.dump(stats, open(STATS_JSON, 'w', encoding='utf-8'), separators=(',', ':'))
+    except Exception as e:
+        log('gh_stats.json 落盘失败: %r' % e)
     log('写回完成: 快照 %d 个仓库,清单 %d 个' % (len(stats), len(repos)))
 
 
