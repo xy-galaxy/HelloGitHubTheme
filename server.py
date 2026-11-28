@@ -1115,36 +1115,43 @@ def _embedded_gh_stats():
         return {}
 
 
+def _disk_stats():
+    """卷内 Star 快照：gh_stats.json 与抓取进度 stats_progress.json 都算数据源。
+    抓取进度每批都在写，往往比快照副本更全，重建容器后用它恢复不会丢数据。"""
+    out = {}
+    for name in ('gh_stats.json', 'stats_progress.json'):
+        try:
+            p = os.path.join(DATA, name)
+            if not os.path.exists(p):
+                continue
+            d = json.load(open(p, encoding='utf-8'))
+            if isinstance(d, dict):
+                out.update(d)
+        except Exception:
+            pass
+    return out
+
+
 def _read_gh_stats():
-    """排行榜 Star/Forks 快照：合并卷内 JSON 与页面内嵌快照，条数取两者之并集，
+    """排行榜 Star/Forks 快照：页面内嵌 + 卷内快照/进度合并，条数取并集，
     卷内值（较新）覆盖内嵌值。避免某次按期同步只写少量数据时覆盖掉全量快照。"""
     d = _embedded_gh_stats()
-    try:
-        p = os.path.join(DATA, 'gh_stats.json')
-        if os.path.exists(p):
-            j = json.load(open(p, encoding='utf-8'))
-            if isinstance(j, dict):
-                d.update(j)
-    except Exception:
-        pass
+    d.update(_disk_stats())
     return d
 
 
 def refresh_html_stats_from_json():
-    """容器重建后 projects.html 回到镜像内旧快照；用卷内 JSON 合并回填，且绝不缩减已有数据。"""
-    p = os.path.join(DATA, 'gh_stats.json')
+    """容器重建后 projects.html 回到镜像内旧快照；用卷内数据合并回填，且绝不缩减已有数据。"""
+    j = _disk_stats()
+    if not j:
+        return
     try:
-        if not os.path.exists(p):
-            return
-        j = json.load(open(p, encoding='utf-8'))
-        if not isinstance(j, dict) or not j:
-            return
         s = open(HTML, encoding='utf-8').read()
         i = s.index('/*HG_STATS_START*/') + len('/*HG_STATS_START*/')
         j_end = s.index('/*HG_STATS_END*/', i)
         embedded = json.loads(s[i:j_end].strip()) or {}
         merged = dict(embedded)
-        merged.update(j)   # 新值覆盖旧值，但保留内嵌里 JSON 没有的条目
+        merged.update(j)   # 新值覆盖旧值，但保留内嵌里卷内没有的条目
         if merged == embedded:
             return
         payload = json.dumps(merged, separators=(',', ':'), ensure_ascii=False)
