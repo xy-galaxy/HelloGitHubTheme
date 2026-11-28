@@ -339,7 +339,11 @@ html.dark .rank .st svg{color:#e0b45c}
 .boot-hint{display:none;font-size:12px;color:var(--muted);line-height:1.7;margin-top:14px;text-align:left;background:var(--soft);padding:10px 12px;border-radius:8px}
 .boot-btn{display:none;margin-top:16px;height:34px;padding:0 18px;background:#1e80ff;border:none;border-radius:8px;color:#fff;font-size:13px;font-weight:600;cursor:pointer}
 .boot-btn:hover{filter:brightness(1.08)}
-.sitelink.in-tips{margin-top:12px;padding-top:12px;border-top:1px solid var(--border)}
+.sitelink.in-tips{margin-top:12px;padding-top:12px}
+.sitelink.in-tips + .sitelink.in-tips{border-top:1px solid var(--border)}   /* 只在两个入口之间保留分割线，第一条不要 */
+#tipStars{display:none}               /* 排行榜入口：仅当小贴士吸顶时显示 */
+.tip-card.pinned #tipStars{display:flex}
+#tipStars .star-ico{fill:#f5a623;stroke:none}   /* 黄色星星 */
 </style>
 </head>
 <body>
@@ -424,8 +428,8 @@ html.dark .rank .st svg{color:#e0b45c}
         <span class="sitename" data-i18n="galaxy">星云导航</span>
         <svg class="site-ext" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3H3v10h10v-3.5M9.5 2.5H13.5v4M13.5 2.5L7.5 8.5"/></svg>
       </a>
-      <a class="sitelink in-tips" href="/stars">
-        <svg viewBox="0 0 16 16" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.3l2 4.1 4.5.7-3.2 3.2.8 4.5L8 11.6 3.9 13.8l.8-4.5L1.5 6.1 6 5.4z"/></svg>
+      <a class="sitelink in-tips" id="tipStars" href="/stars">
+        <svg class="star-ico" viewBox="0 0 16 16" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.3l2 4.1 4.5.7-3.2 3.2.8 4.5L8 11.6 3.9 13.8l.8-4.5L1.5 6.1 6 5.4z"/></svg>
         <span class="sitename" data-i18n="starRank">排行榜</span>
         <svg class="site-ext" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5"/></svg>
       </a>
@@ -1308,6 +1312,14 @@ function applyVars(){
   st.setProperty('--gap',(g*22).toFixed(2)+'px');
   st.setProperty('--hy',hy.toFixed(2)+'px');
 }
+/* 小贴士是否吸顶：到达 sticky 位置后才显示排行榜入口 */
+function updateTipPinned(){
+  const card=document.querySelector('.tip-card');
+  if(!card)return;
+  const top=parseFloat(getComputedStyle(card).top)||0;
+  card.classList.toggle('pinned',card.getBoundingClientRect().top<=top+2);
+}
+window.addEventListener('resize',updateTipPinned);
 function tick(){
   const d=targetHy-hy;
   if(Math.abs(d)>0.3){hy+=d*0.2;applyVars();raf=requestAnimationFrame(tick)}
@@ -1318,6 +1330,7 @@ window.addEventListener('scroll',()=>{
   const y=window.scrollY,prog=performance.now()<progUntil;
   $('totop').classList.toggle('show',y>400);
   applyVars();
+  updateTipPinned();
   scrollToIssueCard();
   if(prog){ref=y;return}   /* 程序化跳转（筛选/翻期等）不参与显隐，基准点跟随 */
   if(ref===null){ref=y;return}   /* 首个滚动事件只定基准：锚点跳转/滚动恢复不计入显隐判定 */
@@ -1334,6 +1347,7 @@ window.addEventListener('scroll',()=>{
 });
 window.addEventListener('pageshow',()=>{ref=window.scrollY;hidTop=false;setTarget(0)});   /* 返回/前进（含 bfcache）恢复时重置：顶栏显示、基准点取当前位置 */
 applyVars();
+updateTipPinned();
 $('totop').addEventListener('click',()=>progScroll(0));
 Be('bootBtn').addEventListener('click',()=>boot(true));
 initTheme();boot();
