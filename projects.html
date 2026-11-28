@@ -418,11 +418,16 @@ html.dark .rank .st svg{color:#e0b45c}
     </div>
     <div class="rcard tip-card">
       <h3><span class="dot"></span><span data-i18n="tips">小贴士</span></h3>
-      <div class="tips"><div id="tipKeys">按 <code>/</code> 快速聚焦搜索框；点击卡片可在 GitHub 打开项目。</div><div class="tip-data" id="tipData">数据实时来自 HelloGitHub 官方仓库的月刊。</div></div>
+      <div class="tips"><div class="tip-data" id="tipData">数据实时来自 HelloGitHub 官方仓库的月刊。</div></div>
       <a class="sitelink in-tips" href="https://www.xygalaxy.com/" target="_blank" rel="noopener">
         <img src="https://www.xygalaxy.com/favicon.ico" data-i18n-alt="galaxy" alt="星云导航">
         <span class="sitename" data-i18n="galaxy">星云导航</span>
         <svg class="site-ext" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3H3v10h10v-3.5M9.5 2.5H13.5v4M13.5 2.5L7.5 8.5"/></svg>
+      </a>
+      <a class="sitelink in-tips" href="/stars">
+        <svg viewBox="0 0 16 16" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.3l2 4.1 4.5.7-3.2 3.2.8 4.5L8 11.6 3.9 13.8l.8-4.5L1.5 6.1 6 5.4z"/></svg>
+        <span class="sitename" data-i18n="starRank">排行榜</span>
+        <svg class="site-ext" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5"/></svg>
       </a>
     </div>
   </aside>
@@ -830,7 +835,7 @@ const I18N={
   more:'下滑自动加载（还有 {n} 个）', moreAll:'已显示全部 {n} 个项目',
   overview:'数据概览', projects:'个项目', issues:'期月刊', categories:'个分类',
   tips:'小贴士', galaxy:'星云导航', starRank:'排行榜', viewAll:'查看更多',
-  tipKeys:'按 {k} 快速聚焦搜索框；点击卡片可在 GitHub 打开项目。', tipData:'数据实时来自 {repo} 官方仓库的月刊（第 1～{max} 期），按最新在前排列。',
+  tipData:'数据实时来自 {repo} 官方仓库的月刊（第 1～{max} 期），按最新在前排列。',
   toTop:'回到顶部',
   stepIndex:'正在获取 GitHub 仓库文件清单并检测最新期数…', stepProbe:'正在检测第 {n} 期之后的新月刊…', stepFetch:'正在读取月刊 Markdown…', stepParse:'正在解析项目数据…', stepDone:'数据加载完成',
   fromCache:'已使用本地缓存', offlineSrc:'本地离线快照', bootErr:'数据加载失败', bootEmpty:'未能读取到任何项目数据', viewOrigin:'查看原始图片', viewIcon:'查看图标',
@@ -853,7 +858,7 @@ const I18N={
   more:'Scroll to load more ({n} left)', moreAll:'All {n} projects shown',
   overview:'Overview', projects:'projects', issues:'issues', categories:'categories',
   tips:'Tips', galaxy:'Xingyun Nav', starRank:'Leaderboard', viewAll:'View all',
-  tipKeys:'Press {k} to focus search; click a card to open it on GitHub.', tipData:'Live data from {repo} issues 1–{max}, newest first.',
+  tipData:'Live data from {repo} issues 1–{max}, newest first.',
   toTop:'Back to top',
   stepIndex:'Fetching GitHub file list and probing latest issues…', stepProbe:'Probing for new issues after No.{n}…', stepFetch:'Reading issue Markdown files…', stepParse:'Parsing projects…', stepDone:'Data loaded',
   fromCache:'Loaded from local cache', offlineSrc:'Offline snapshot', bootErr:'Failed to load data', bootEmpty:'No project data could be read', viewOrigin:'View original image', viewIcon:'View icon',
@@ -1202,7 +1207,6 @@ function applyLang(){
   document.querySelectorAll('[data-i18n-aria]').forEach(el=>el.setAttribute('aria-label',t(el.dataset.i18nAria)));
   document.querySelectorAll('[data-i18n-alt]').forEach(el=>el.setAttribute('alt',t(el.dataset.i18nAlt)));
   const repoLink='<a href="https://github.com/521xueweihan/HelloGitHub.git" target="_blank" rel="noopener">HelloGitHub</a>';
-  $('tipKeys').innerHTML=t('tipKeys').replace('{k}','<code>/</code>');
   $('tipData').innerHTML=t('tipData').replace('{repo}',repoLink).replace('{max}',MAXI);
   $('lang').textContent=lang==='zh'?'EN':'中';
   const wasCal=calMode;
