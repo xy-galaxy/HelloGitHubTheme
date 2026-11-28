@@ -1641,7 +1641,7 @@ html.dark .meta .stat.star{color:#e0b45c}
     var c=e.target.closest('.card');
     if(c&&c.dataset.k)window.open('https://github.com/'+c.dataset.k,'_blank','noopener');
   });
-  setPreset('all');
+  setPreset('m3');   /* 默认进入排行榜即按最近 3 个月筛选 */
 })();
 """
     js = (js.replace('__TOTAL__', str(total))
@@ -1688,7 +1688,7 @@ html.dark .meta .stat.star{color:#e0b45c}
             '<button type="button" data-key="fork">' + fork_icon + 'Forks</button></div>'
             '<div class="dsel"><button type="button" class="sort-btn" id="rangeBtn" aria-haspopup="true" aria-expanded="false"' 
             ' title="' + T['added'] + '">' + cal_icon + '<span class="lb">' + T['added'] + '</span>'
-            '<span id="rangeLabel">' + T['all'] + '</span>' + caret_icon + '</button>'
+            '<span id="rangeLabel">' + T['m3'] + '</span>' + caret_icon + '</button>'
             '<div class="sort-menu" id="rangeMenu" hidden>'
             '<div class="sort-opt on" data-range="all">' + T['all'] + '</div>'
             '<div class="sort-sep"></div>'
