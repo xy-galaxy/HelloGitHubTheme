@@ -13,6 +13,9 @@ RUN sed -i 's|deb.debian.org|mirrors.cloud.tencent.com|g' /etc/apt/sources.list.
     && rm -rf /var/lib/apt/lists/* \
     && ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
 
+# Pillow: 图标下载后压缩为 256x256 WebP 依赖它；无 Pillow 会全部降级为 identicon 占位图
+RUN pip install --no-cache-dir -i https://mirrors.cloud.tencent.com/pypi/simple Pillow
+
 WORKDIR /app
 COPY . .
 
