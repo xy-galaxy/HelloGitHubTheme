@@ -78,7 +78,8 @@ def _admin_token():
             f.write(t + '\n')
         os.chmod(p, 0o600)
     except Exception as e:
-        print('[启动] 随机管理密码写入失败: %r' % (e,), flush=True)
+        print('[启动] 随机管理密码写入失败（data/ 不可写？）: %r' % (e,), flush=True)
+        print('[启动] 本次管理密码: %s  —— 请修复 data/ 权限后重启以持久化' % t, flush=True)
     return t
 
 
