@@ -1290,7 +1290,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!Be('imgview').clas
 $('theme').addEventListener('click',()=>{const dark=document.documentElement.classList.toggle('dark');updateThemeText();render();if(calMode)$('calInline').innerHTML=calHtml();localStorage.setItem('hg-theme',dark?'dark':'light')});
 $('lang').addEventListener('click',()=>{lang=lang==='zh'?'en':'zh';applyLang()});
 $('home').addEventListener('click',e=>{e.preventDefault();cat='';issue='';jump=0;curIssue=MAXI;$('q').value='';$('jump').value=MAXI;saveView();apply();progScroll(0)});
-let ref=window.scrollY,hidTop=false,hy=0,targetHy=0,raf=null,progUntil=0;
+let ref=null,hidTop=false,hy=0,targetHy=0,raf=null,progUntil=0;
 const MAXH=62,GAP_END=120;
 /* 程序化跳转（筛选/翻期/排序等）标记：这类 scroll 不控制 header 显隐，只有用户真实滚动才控制 */
 function progScroll(top){progUntil=performance.now()+200;window.scrollTo(0,top);if(top<=4)setTarget(0)}
@@ -1311,6 +1311,7 @@ window.addEventListener('scroll',()=>{
   applyVars();
   scrollToIssueCard();
   if(prog){ref=y;return}   /* 程序化跳转（筛选/翻期等）不参与显隐，基准点跟随 */
+  if(ref===null){ref=y;return}   /* 首个滚动事件只定基准：锚点跳转/滚动恢复不计入显隐判定 */
   if(y<=4){hidTop=false;setTarget(0);ref=y}   /* 回到顶部恒显示 */
   else{
     const dy=y-ref;
@@ -1321,6 +1322,7 @@ window.addEventListener('scroll',()=>{
     else if(-dy>=360){hidTop=false;setTarget(0);ref=y} /* 上滚约 2 个卡片高度即恢复 */
   }
 });
+window.addEventListener('pageshow',()=>{ref=window.scrollY;hidTop=false;setTarget(0)});   /* 返回/前进（含 bfcache）恢复时重置：顶栏显示、基准点取当前位置 */
 applyVars();
 $('totop').addEventListener('click',()=>progScroll(0));
 Be('bootBtn').addEventListener('click',()=>boot(true));

@@ -1610,10 +1610,12 @@ html.dark .meta .stat.star{color:#e0b45c}
 
   /* 顶栏随滚动隐藏 / 显示：向下累计滚过约 2 个卡片高度(360px)才收起（阅读意图明确），
      向上回滚约 1 个卡片高度(180px)即露出，回到顶部必然显示 */
-  var root=document.documentElement,ref=window.scrollY,hid=false;
+  var root=document.documentElement,ref=null,hid=false;   /* ref 惰性初始化：首个滚动事件只定基准，防止锚点跳转/滚动恢复被误判为向下滚动 */
   window.addEventListener('scroll',function(){
-    var y=window.scrollY,dy=y-ref,want=hid;
+    var y=window.scrollY;
     if(toTop)toTop.classList.toggle('show',y>240);
+    if(ref===null){ref=y;return}
+    var dy=y-ref,want=hid;
     if(y<=8){want=false}
     else if(!hid){
       if(dy>=540)want=true;        /* 显示中：向下净滚约 3 个卡片高度才隐藏 */
@@ -1858,9 +1860,11 @@ html.hd .side{top:22px}
   var totalEl=document.getElementById('tocTotal');if(totalEl)totalEl.textContent=total+'__UNIT__';
   if(links.length)links[0].classList.add('active');
   // 顶栏随滚动隐藏 / 显示：向下累计滚过约 2 个卡片高度(360px)才收起，向上回滚约 1 个卡片高度(180px)即露出，回到顶部必然显示
-  var rootEl=document.documentElement,ref=window.pageYOffset,hidHd=false;
+  var rootEl=document.documentElement,ref=null,hidHd=false;   /* ref 惰性初始化：首个滚动事件只定基准，防止详情页锚点跳转被误判为向下滚动 */
   window.addEventListener('scroll',function(){
-    var y=window.pageYOffset,dy=y-ref,want=hidHd;
+    var y=window.pageYOffset;
+    if(ref===null){ref=y;return}
+    var dy=y-ref,want=hidHd;
     if(y<=8){want=false}
     else if(!hidHd){
       if(dy>=540)want=true;        /* 显示中：向下净滚约 3 个卡片高度才隐藏 */
