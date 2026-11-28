@@ -57,6 +57,15 @@ PY = sys.executable or 'python3'
 SYNC_TOKEN = os.environ.get('SYNC_TOKEN', '')
 ADMIN_TOKEN = os.environ.get('ADMIN_TOKEN', '888')   # 管理界面默认密码，可用环境变量覆盖
 
+# 全局偏好引导：主题统一用 hg-theme（dark/light），语言统一用 hg-lang（zh/en）
+# 服务端渲染页（/stars、/md）无 lang 参数时跟随已保存语言；URL 显式 lang 优先并回写，保证跨页面一致
+PREFS_BOOT_JS = '''<script>
+try{if(localStorage.getItem('hg-theme')==='dark')document.documentElement.classList.add('dark')}catch(e){}
+try{var l=localStorage.getItem('hg-lang'),p=new URLSearchParams(location.search),c=p.get('lang');
+if((c==='zh'||c==='en')&&c!==l)localStorage.setItem('hg-lang',c);
+if(c!=='zh'&&c!=='en'&&l==='en'){p.set('lang','en');location.replace(location.pathname+'?'+p.toString()+location.hash)}}catch(e){}
+</script>'''
+
 # ===== 图标按需缓存：复用 fetch_offline 的下载压缩与 identicon 兜底逻辑 =====
 # 浏览器请求 /api/icon?url=<md首图URL> 时：本地已有图标直接返回；
 # 没有则即时下载压缩为 64x64 WebP 落盘(并发上限 8)；下载失败的生成 identicon 兜底。
@@ -1664,7 +1673,7 @@ html.dark .meta .stat.star{color:#e0b45c}
 
     return ('<!DOCTYPE html><html lang="' + ('en' if is_en else 'zh-CN') + '"><head><meta charset="UTF-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
-            + favicon +
+            + PREFS_BOOT_JS + favicon +
             '<title>' + T['title'] + ' · HelloGitHub</title>'
             '<style>' + css + '</style></head><body>'
             '<header class="topbar"><div class="topbar-inner">'
@@ -1679,7 +1688,7 @@ html.dark .meta .stat.star{color:#e0b45c}
             '<div class="topactions">'
             '<a class="home-btn" href="/" title="' + T['home'] + '" aria-label="' + T['home'] + '">' + home_icon + '</a>'
             '<button class="tbtn" id="themeBtn" title="' + T['theme'] + '" aria-label="' + T['theme'] + '"></button>'
-            '<a class="tbtn lang" href="/stars?lang=' + ('zh' if is_en else 'en') + '" title="' + T['lang'] + '">' + T['langShort'] + '</a>'
+            '<a class="tbtn lang" href="/stars?lang=' + ('zh' if is_en else 'en') + '" onclick="try{localStorage.setItem(\'hg-lang\',\'' + ('zh' if is_en else 'en') + '\')}catch(e){}" title="' + T['lang'] + '">' + T['langShort'] + '</a>'
             '</div></div></header>'
             '<div class="wrap">' + sprite +
             '<div class="bar">'
@@ -1832,11 +1841,11 @@ html.hd .side{top:22px}
       ? '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M13.5 10.2A6 6 0 0 1 5.8 2.5a6 6 0 1 0 7.7 7.7z"/></svg>'
       : '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="3.2"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2M3.2 3.2l1.4 1.4M11.4 11.4l1.4 1.4M12.8 3.2l-1.4 1.4M4.6 11.4l-1.4 1.4"/></svg>';
   }
-  var dark=false;try{dark=localStorage.getItem('hg-md-dark')==='1'}catch(e){}
+  var dark=false;try{dark=localStorage.getItem('hg-theme')==='dark'}catch(e){}
   if(dark)d.classList.add('dark');setIcon(dark);
   window.toggleTheme=function(){
     dark=d.classList.toggle('dark');
-    try{localStorage.setItem('hg-md-dark',dark?'1':'0')}catch(e){}
+    try{localStorage.setItem('hg-theme',dark?'dark':'light')}catch(e){}
     setIcon(dark);
   };
   // 目录只保留「内容/Content」章节下的 h3 项目分类
@@ -1928,7 +1937,7 @@ html.hd .side{top:22px}
                "font-size='42' font-weight='800' fill='%23fff'>H</text></svg>\">")
     page = ('<!DOCTYPE html><html lang="' + ('en' if is_en else 'zh-CN') + '"><head><meta charset="UTF-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
-            + favicon +
+            + PREFS_BOOT_JS + favicon +
             '<title>' + html.escape(title) + '</title>'
             '<style>' + css + '</style></head><body>'
             '<header class="topbar"><div class="topbar-inner">'
@@ -1938,7 +1947,7 @@ html.hd .side{top:22px}
             '<div class="topactions">'
             '<a class="home-btn" href="/" title="' + T['home'] + '">' + home_icon + '</a>'
             '<button class="tbtn icon-only" id="themeBtn" onclick="toggleTheme()" title="' + T['theme'] + '">' + theme_icon + '</button>'
-            '<a class="tbtn lang-btn" href="' + other_url + '" title="' + T['lang'] + '">' + other_label + '</a>'
+            '<a class="tbtn lang-btn" href="' + other_url + '" onclick="try{localStorage.setItem(\'hg-lang\',\'' + other_lang + '\')}catch(e){}" title="' + T['lang'] + '">' + other_label + '</a>'
             '</div></div></header>'
             '<div class="layout">'
             '<article class="md-body" id="mdBody">' + rendered + '</article>'
