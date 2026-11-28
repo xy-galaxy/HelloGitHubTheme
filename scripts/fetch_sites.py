@@ -86,8 +86,11 @@ def save_db(db):
         json.dump(db, f, ensure_ascii=False, indent=0, sort_keys=True)
     os.replace(tmp, OUT_JSON)
     sites = {k: v['site'] for k, v in db.items() if (v or {}).get('site')}
-    with open(OUT_JS, 'w', encoding='utf-8') as f:
-        f.write('window.HG_SITES=' + json.dumps(sites, ensure_ascii=False, separators=(',', ':')) + ';\n')
+    js = 'window.HG_SITES=' + json.dumps(sites, ensure_ascii=False, separators=(',', ':')) + ';\n'
+    tmp_js = OUT_JS + '.tmp'   # 同样原子写：中断不会留下截断的 JS 导致前端报错
+    with open(tmp_js, 'w', encoding='utf-8') as f:
+        f.write(js)
+    os.replace(tmp_js, OUT_JS)
 
 
 def api_repo(repo, token=''):

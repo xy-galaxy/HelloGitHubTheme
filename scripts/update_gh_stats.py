@@ -24,11 +24,13 @@ import urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 REPOS_FILE = os.path.join(HERE, 'repos.json')
-PROGRESS_FILE = os.path.join(HERE, 'stats_progress.json')
+DATA_DIR = os.path.join(ROOT, 'data')
+PROGRESS_FILE = os.path.join(DATA_DIR, 'stats_progress.json')           # 进度持久化在 data/（Docker 挂卷）
+OLD_PROGRESS_FILE = os.path.join(HERE, 'stats_progress.json')           # 旧版位置，首次运行自动迁移
 HTML_FILE = os.path.join(ROOT, 'projects.html')
 HDR_FILE = os.path.join(HERE, '.hdr.tmp')
 BODY_FILE = os.path.join(HERE, '.body.tmp')
-STATS_JSON = os.path.join(ROOT, 'data', 'gh_stats.json')   # 持久化快照（Docker 里 data/ 是挂载卷，容器重建不丢）
+STATS_JSON = os.path.join(DATA_DIR, 'gh_stats.json')   # 持久化快照（Docker 里 data/ 是挂载卷，容器重建不丢）
 
 # 配置 GH_TOKEN 后认证限流放宽(搜索 30 次/分钟、REST 5000 次/小时)，全量抓取更快更稳
 GH_TOKEN = os.environ.get('GH_TOKEN') or os.environ.get('GITHUB_TOKEN') or ''
@@ -41,6 +43,30 @@ MARK_END = '/*HG_STATS_END*/'
 
 def log(*a):
     print(*a, flush=True)
+
+
+def atomic_json(path, obj):
+    """原子写 JSON：先写同目录临时文件再 os.replace，防止后台「终止执行」留下截断文件。"""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(obj, f, separators=(',', ':'))
+    os.replace(tmp, path)
+
+
+def load_stats():
+    """依次读持久进度、旧版进度、快照副本；兼容迁移旧位置的数据。"""
+    for p, migrate in ((PROGRESS_FILE, False), (OLD_PROGRESS_FILE, True), (STATS_JSON, False)):
+        try:
+            with open(p, encoding='utf-8') as f:
+                d = json.load(f)
+            if isinstance(d, dict) and d:
+                if migrate:
+                    atomic_json(PROGRESS_FILE, d)   # 旧进度迁移到持久目录
+                return d
+        except Exception:
+            pass
+    return {}
 
 
 def _curl_cmd(extra):
@@ -128,8 +154,7 @@ def write_html(stats, repos):
     os.replace(tmp, HTML_FILE)
     # 同时落盘到 data/gh_stats.json：Docker 里 data/ 是挂载卷，容器重建后排行榜数据不丢
     try:
-        os.makedirs(os.path.dirname(STATS_JSON), exist_ok=True)
-        json.dump(stats, open(STATS_JSON, 'w', encoding='utf-8'), separators=(',', ':'))
+        atomic_json(STATS_JSON, stats)
     except Exception as e:
         log('gh_stats.json 落盘失败: %r' % e)
     log('写回完成: 快照 %d 个仓库,清单 %d 个' % (len(stats), len(repos)))
@@ -178,25 +203,20 @@ def main():
         i = argv.index('--issues')
         if i + 1 < len(argv):
             issues = argv[i + 1]
-    repos = json.load(open(REPOS_FILE, encoding='utf-8'))
+    all_repos = json.load(open(REPOS_FILE, encoding='utf-8'))
+    repos = all_repos
     if issues:
         subset = repos_for_issues(issues)
         if not subset:
             log('指定期数未解析出仓库，已终止')
             return
         log('按期抓取 %s：解析出 %d 个仓库' % (issues, len(subset)))
-        repos = subset
-        force = False   # 按期抓取保留其他期的进度
-    stats = {}
-    if os.path.exists(PROGRESS_FILE):
-        try:
-            stats = json.load(open(PROGRESS_FILE, encoding='utf-8'))
-        except Exception:
-            stats = {}
-    todo = [r for r in repos if r.lower() not in stats] if not force else repos
-    if force:
-        stats = {}
-    log('仓库清单 %d,已抓 %d,待抓 %d' % (len(repos), len(stats), len(todo)))
+        repos = subset   # 仅缩小本次抓取范围；stats 仍以全量持久快照为基础，绝不覆盖清空
+        force = False
+    stats = load_stats()
+    # --force 表示强制重抓全部，但不再清空旧快照：失败仓库保留旧值，避免半途中断导致数据倒退
+    todo = list(repos) if force else [r for r in repos if r.lower() not in stats]
+    log('仓库清单 %d,已抓 %d,待抓 %d' % (len(all_repos), len(stats), len(todo)))
 
     start = time.time()
     for i in range(0, len(todo), BATCH):
@@ -241,7 +261,7 @@ def main():
             time.sleep(20)
         if not ok:
             log('第 %d 批重试 8 次仍失败,跳过' % (i // BATCH))
-        json.dump(stats, open(PROGRESS_FILE, 'w', encoding='utf-8'), separators=(',', ':'))
+        atomic_json(PROGRESS_FILE, stats)
         if (i // BATCH) % 10 == 0:
             log('进度 %d/%d,快照 %d,已用 %d 秒' %
                 (i + len(chunk), len(todo), len(stats), round(time.time() - start)))
@@ -265,15 +285,16 @@ def main():
                 else:
                     log('  补抓失败 %s (%s)' % (full, err))
                 time.sleep(1.2)
-            json.dump(stats, open(PROGRESS_FILE, 'w', encoding='utf-8'), separators=(',', ':'))
+            atomic_json(PROGRESS_FILE, stats)
             log('REST 补抓完成: 成功 %d / %d' % (fixed, len(missing)))
             missing = [r for r in repos if r.lower() not in stats]
             if missing:
                 log('补抓后仍缺失 %d: %s' % (len(missing), ', '.join(missing[:10])))
-    if len(stats) >= len(repos) * 0.9:
-        write_html(stats, repos)
+    if stats and (issues or len(stats) >= len(all_repos) * 0.9):
+        # 按期同步：stats 以全量持久快照为基础合并，写回不会清空其他期数据
+        write_html(stats, all_repos)
     else:
-        log('快照覆盖率不足 90%%,跳过写回(保留页面现有数据)')
+        log('快照无数据或全量覆盖率不足 90%%,跳过写回(保留页面现有数据)')
 
 
 if __name__ == '__main__':

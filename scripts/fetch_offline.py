@@ -311,7 +311,7 @@ def _silent_remove(p):
 
 
 def to_webp(src, dst):
-    """用 Pillow 压成 64x64 WebP q70；GIF 只取第一帧(图标无需动画)。"""
+    """用 Pillow 压成 256x256 WebP q78；GIF 只取第一帧(图标无需动画)。"""
     from PIL import Image
     with Image.open(src) as im:
         if getattr(im, 'is_animated', False):

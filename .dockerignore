@@ -11,6 +11,10 @@ __pycache__
 **/__pycache__
 *.pyc
 *.log
+# Runtime progress/tmp files (must NOT be baked into the image)
+scripts/stats_progress.json
+scripts/.tree.json
+scripts/*.tmp
 # Docker files themselves
 Dockerfile
 docker-compose.yml

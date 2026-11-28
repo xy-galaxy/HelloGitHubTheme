@@ -40,7 +40,7 @@
 - **数据管理**：全部期数一张表（中/英 md 下载、项目数、WebP/SVG 图标覆盖、官网数量、图标与 Star/Forks 覆盖率进度条、状态、同步状态、操作），列宽自适应无横向滚动；支持按期删除 md / 图标 / Star 缓存、按期一键同步（图标 / Star / 官网）、批量操作
 - **定时任务**：md 数据同步、Star/Forks 抓取、项目官网同步三项，每项带开关、cron 可视化配置器（字段 tab + 通配符/区间/步长/指定 + 最近 5 次运行预览）、「立即执行」「终止执行」按钮；配置持久化于 `data/admin_config.json`
 - **运行日志**：在线查看 `sync.log` / `stats.log` / `sites.log`
-- 认证：所有访问（含本机）都需密码登录，默认密码 `888`，通过 `ADMIN_TOKEN` 环境变量覆盖
+- 认证：管理接口（`/admin/api/*` 与登录）需密码登录，前台页面与状态接口公开；默认密码 `888`，通过 `ADMIN_TOKEN` 环境变量覆盖
 
 ## 项目结构
 
@@ -64,6 +64,7 @@
     ├── offline.js             # md 快照（页面优先读取）
     ├── manifest.json          # 文件树 sha 与同步记录
     ├── gh_stats.json          # Star/Forks 快照持久化副本（容器重建后排行榜不丢）
+    ├── stats_progress.json    # Star/Forks 抓取断点（随 data/ 卷持久化）
     ├── sites.json / sites.js  # 官网缓存（sites.js 供前端 window.HG_SITES 读取）
     ├── admin_config.json      # 调度器配置（cron / 开关）
     ├── icons/                 # 按期归档的项目图标（webp / svg + .index 扁平索引）
@@ -191,7 +192,7 @@ ICON_WORKERS=48 python3 scripts/fetch_offline.py --icons-only --icon-issues 0   
 
 ## 认证与运维接口
 
-后台默认密码 `888`，务必通过 `ADMIN_TOKEN` 覆盖：
+后台默认密码 `888`，务必通过 `ADMIN_TOKEN` 覆盖。登录采用**内存随机会话 Cookie**（无法由密码离线推算，服务重启后需重新登录）：
 
 ```bash
 SYNC_TOKEN=your-token ADMIN_TOKEN=your-password python3 server.py

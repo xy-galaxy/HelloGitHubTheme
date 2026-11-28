@@ -25,6 +25,7 @@ import html
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -1012,17 +1013,20 @@ def render_markdown(md):
 
 # ===== 管理界面认证：默认密码 888（ADMIN_TOKEN 可覆盖），本机也需登录 =====
 ADMIN_COOKIE = 'hg_admin'
+ADMIN_SESSIONS = set()          # 内存态：每次登录签发随机令牌，重启后失效；无法由 ADMIN_TOKEN 离线推算
 
-
-def admin_cookie_value():
-    return hashlib.sha256(('hgpro-admin:' + ADMIN_TOKEN).encode('utf-8')).hexdigest()
+def new_admin_session():
+    """签发随机会话令牌（仅存内存）。"""
+    token = secrets.token_urlsafe(32)
+    ADMIN_SESSIONS.add(token)
+    return token
 
 
 def is_admin(handler):
-    """所有访问（含本机）都必须携带登录后下发的 Cookie。"""
+    """所有管理接口都必须携带登录时下发的随机会话 Cookie。"""
     for part in (handler.headers.get('Cookie') or '').split(';'):
         k, _, v = part.strip().partition('=')
-        if k == ADMIN_COOKIE and v == admin_cookie_value():
+        if k == ADMIN_COOKIE and v in ADMIN_SESSIONS:
             return True
     return False
 
@@ -1650,7 +1654,7 @@ html.dark .meta .stat.star{color:#e0b45c}
     var c=e.target.closest('.card');
     if(c&&c.dataset.k)window.open('https://github.com/'+c.dataset.k,'_blank','noopener');
   });
-  setPreset('m3');   /* 默认进入排行榜即按最近 3 个月筛选 */
+  setPreset(LATEST ? 'm3' : 'all');   /* 默认最近 3 个月；尚无月份数据时(首次部署)退回不限，避免全空 */
 })();
 """
     js = (js.replace('__TOTAL__', str(total))
@@ -2270,12 +2274,16 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/admin/login':
             if body.get('token') == ADMIN_TOKEN:
                 extra = {'Set-Cookie': '%s=%s; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800'
-                         % (ADMIN_COOKIE, admin_cookie_value())}
+                         % (ADMIN_COOKIE, new_admin_session())}
                 self._send(200, json.dumps({'ok': True}), 'application/json; charset=utf-8', extra)
             else:
                 self._send(401, json.dumps({'ok': False, 'msg': '令牌错误'}),
                            'application/json; charset=utf-8')
         elif path == '/admin/logout':
+            for part in (self.headers.get('Cookie') or '').split(';'):
+                k, _, v = part.strip().partition('=')
+                if k == ADMIN_COOKIE:
+                    ADMIN_SESSIONS.discard(v)
             extra = {'Set-Cookie': '%s=; Path=/; Max-Age=0' % ADMIN_COOKIE}
             self._send(200, json.dumps({'ok': True}), 'application/json; charset=utf-8', extra)
         elif path == '/admin/api/config':
@@ -2410,7 +2418,7 @@ def main():
         '已存在 %sKB (%sh前)' % (st.get('offlineKB'), st.get('offlineAgeHours'))
         if st['hasOffline'] else '不存在，页面首次走在线 GitHub'))
     log('管理界面: /admin | 认证: 密码%s | 调度器: %s'
-        % ('（环境变量已覆盖）' if os.environ.get('ADMIN_TOKEN') else '888（默认）',
+        % ('（已覆盖）' if os.environ.get('ADMIN_TOKEN') else '888（默认，公网部署请立即修改！）',
            '关闭' if args.no_scheduler else '开启（时间可在管理界面调整）'))
 
     # 内置调度器：接管 crontab 的 md 同步与 Star/Forks 抓取
