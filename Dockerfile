@@ -19,6 +19,12 @@ RUN pip install --no-cache-dir -i https://mirrors.cloud.tencent.com/pypi/simple 
 WORKDIR /app
 COPY . .
 
+# 非 root 运行：应用文件归属 app 用户；宿主机挂载的 data/ 需 chown 1000:1000（见 README）
+RUN groupadd -g 1000 app \
+    && useradd -u 1000 -g app -m -s /bin/sh app \
+    && chown -R app:app /app
+USER app
+
 EXPOSE 8080
 
 CMD ["python3", "server.py", "--host", "0.0.0.0", "--port", "8080"]

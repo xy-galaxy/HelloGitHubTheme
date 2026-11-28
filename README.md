@@ -40,7 +40,7 @@
 - **数据管理**：全部期数一张表（中/英 md 下载、项目数、WebP/SVG 图标覆盖、官网数量、图标与 Star/Forks 覆盖率进度条、状态、同步状态、操作），列宽自适应无横向滚动；支持按期删除 md / 图标 / Star 缓存、按期一键同步（图标 / Star / 官网）、批量操作
 - **定时任务**：md 数据同步、Star/Forks 抓取、项目官网同步三项，每项带开关、cron 可视化配置器（字段 tab + 通配符/区间/步长/指定 + 最近 5 次运行预览）、「立即执行」「终止执行」按钮；配置持久化于 `data/admin_config.json`
 - **运行日志**：在线查看 `sync.log` / `stats.log` / `sites.log`
-- 认证：管理接口（`/admin/api/*` 与登录）需密码登录，前台页面与状态接口公开；默认密码 `888`，通过 `ADMIN_TOKEN` 环境变量覆盖
+- 认证：管理接口（`/admin/api/*` 与登录）需密码登录，前台页面与状态接口公开；未设置 `ADMIN_TOKEN` 时自动生成随机强密码并写入 `data/admin_token.txt`
 
 ## 项目结构
 
@@ -135,7 +135,8 @@ docker compose up -d --build  # 更新代码后重建
 部署要点：
 
 - **数据持久化**：`./data` 挂载为 `/app/data`，重建容器不丢缓存、图标、后台配置与 Star/Forks 快照
-- **环境变量**：`ADMIN_TOKEN`（后台密码，务必覆盖默认值 `888`）、`SYNC_TOKEN`（可选，远程手动刷新令牌）、`ICON_WORKERS`（图标下载并发，默认 32）
+- **环境变量**：`ADMIN_TOKEN`（后台密码，不设则自动生成随机强密码写入 `data/admin_token.txt`）、`SYNC_TOKEN`（可选，远程手动刷新令牌）、`ICON_WORKERS`（图标下载并发，默认 32）
+- **非 root 容器**：镜像以 UID 1000 运行，宿主机挂载目录需确保可写：`chown -R 1000:1000 ./data`（升级旧部署时执行一次）
 - **GitHub 加速**：抓取类任务可配 `GH_TOKEN`（Star/Forks 与官网抓取都支持，认证后配额大幅放宽）
 - **健康检查**：内置 `/api/status` 探活，首次启动自动抓数据，给几分钟预热
 - **反向代理**：建议宝塔建站反代到 `127.0.0.1:8080` 并配 SSL，之后可把端口映射改成 `127.0.0.1:8080:8080` 只监听本机
@@ -192,7 +193,7 @@ ICON_WORKERS=48 python3 scripts/fetch_offline.py --icons-only --icon-issues 0   
 
 ## 认证与运维接口
 
-后台默认密码 `888`，务必通过 `ADMIN_TOKEN` 覆盖。登录采用**内存随机会话 Cookie**（无法由密码离线推算，服务重启后需重新登录）：
+后台密码默认由服务端随机生成并写入 `data/admin_token.txt`（权限 600），也可通过 `ADMIN_TOKEN` 环境变量指定。登录采用**内存随机会话 Cookie**（无法由密码离线推算，服务重启后需重新登录）：
 
 ```bash
 SYNC_TOKEN=your-token ADMIN_TOKEN=your-password python3 server.py

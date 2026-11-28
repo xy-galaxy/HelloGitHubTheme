@@ -56,15 +56,43 @@ STATS_SCRIPT = os.path.join(ROOT, 'scripts', 'update_gh_stats.py')
 SITES_SCRIPT = os.path.join(ROOT, 'scripts', 'fetch_sites.py')
 PY = sys.executable or 'python3'
 SYNC_TOKEN = os.environ.get('SYNC_TOKEN', '')
-ADMIN_TOKEN = os.environ.get('ADMIN_TOKEN', '888')   # 管理界面默认密码，可用环境变量覆盖
+
+
+def _admin_token():
+    """环境变量优先；未设置时生成强密码并写入 data/admin_token.txt，杜绝弱默认口令。"""
+    t = os.environ.get('ADMIN_TOKEN', '').strip()
+    if t:
+        return t
+    p = os.path.join(DATA, 'admin_token.txt')
+    try:
+        if os.path.exists(p):
+            old = open(p, encoding='utf-8').read().strip()
+            if old:
+                return old
+    except Exception:
+        pass
+    t = secrets.token_urlsafe(18)
+    try:
+        os.makedirs(DATA, exist_ok=True)
+        with open(p, 'w', encoding='utf-8') as f:
+            f.write(t + '\n')
+        os.chmod(p, 0o600)
+    except Exception as e:
+        print('[启动] 随机管理密码写入失败: %r' % (e,), flush=True)
+    return t
+
+
+ADMIN_TOKEN = _admin_token()   # 管理界面密码：环境变量覆盖，否则 data/admin_token.txt 中的随机强密码
 
 # 全局偏好引导：主题统一用 hg-theme（dark/light），语言统一用 hg-lang（zh/en）
 # 服务端渲染页（/stars、/md）无 lang 参数时跟随已保存语言；URL 显式 lang 优先并回写，保证跨页面一致
 PREFS_BOOT_JS = '''<script>
 try{if(localStorage.getItem('hg-theme')==='dark')document.documentElement.classList.add('dark')}catch(e){}
-try{var l=localStorage.getItem('hg-lang'),p=new URLSearchParams(location.search),c=p.get('lang');
-if((c==='zh'||c==='en')&&c!==l)localStorage.setItem('hg-lang',c);
-if(c!=='zh'&&c!=='en'&&l==='en'){p.set('lang','en');location.replace(location.pathname+'?'+p.toString()+location.hash)}}catch(e){}
+try{var l=localStorage.getItem('hg-lang'),p=new URLSearchParams(location.search),c=p.get('lang'),ck=(document.cookie.match(/(?:^|; )hg-lang=(zh|en)/)||[])[1];
+function put(v){localStorage.setItem('hg-lang',v);document.cookie='hg-lang='+v+'; Path=/; Max-Age=31536000; SameSite=Lax'}
+if(c==='zh'||c==='en'){if(c!==l||c!==ck)put(c)}
+else if(ck==='zh'||ck==='en'){if(ck!==l)put(ck)}
+else if(l==='en'){put('en');p.set('lang','en');location.replace(location.pathname+'?'+p.toString()+location.hash)}}catch(e){}
 </script>'''
 
 # ===== 图标按需缓存：复用 fetch_offline 的下载压缩与 identicon 兜底逻辑 =====
@@ -1013,12 +1041,21 @@ def render_markdown(md):
 
 # ===== 管理界面认证：默认密码 888（ADMIN_TOKEN 可覆盖），本机也需登录 =====
 ADMIN_COOKIE = 'hg_admin'
-ADMIN_SESSIONS = set()          # 内存态：每次登录签发随机令牌，重启后失效；无法由 ADMIN_TOKEN 离线推算
+ADMIN_SESSIONS = {}             # token -> 过期时间戳；内存态，重启失效，无法由密码离线推算
+
+ADMIN_SESSION_TTL = 604800      # 7 天，与 Cookie Max-Age 一致
+
 
 def new_admin_session():
-    """签发随机会话令牌（仅存内存）。"""
+    """签发随机会话令牌，顺带清理过期会话并限制总量。"""
+    now = time.time()
+    for k in [k for k, exp in ADMIN_SESSIONS.items() if exp <= now]:
+        ADMIN_SESSIONS.pop(k, None)
+    if len(ADMIN_SESSIONS) >= 512:
+        for k in sorted(ADMIN_SESSIONS, key=ADMIN_SESSIONS.get)[:len(ADMIN_SESSIONS) - 511]:
+            ADMIN_SESSIONS.pop(k, None)
     token = secrets.token_urlsafe(32)
-    ADMIN_SESSIONS.add(token)
+    ADMIN_SESSIONS[token] = now + ADMIN_SESSION_TTL
     return token
 
 
@@ -1026,7 +1063,7 @@ def is_admin(handler):
     """所有管理接口都必须携带登录时下发的随机会话 Cookie。"""
     for part in (handler.headers.get('Cookie') or '').split(';'):
         k, _, v = part.strip().partition('=')
-        if k == ADMIN_COOKIE and v in ADMIN_SESSIONS:
+        if k == ADMIN_COOKIE and ADMIN_SESSIONS.get(v, 0) > time.time():
             return True
     return False
 
@@ -1084,6 +1121,30 @@ def _read_gh_stats():
         return d if isinstance(d, dict) else {}
     except Exception:
         return {}
+
+
+def refresh_html_stats_from_json():
+    """容器重建后 projects.html 回到镜像内旧快照；用卷内 gh_stats.json 回填，保持首页与排行榜一致。"""
+    p = os.path.join(DATA, 'gh_stats.json')
+    try:
+        if not os.path.exists(p):
+            return
+        d = json.load(open(p, encoding='utf-8'))
+        if not isinstance(d, dict) or not d:
+            return
+        s = open(HTML, encoding='utf-8').read()
+        i = s.index('/*HG_STATS_START*/') + len('/*HG_STATS_START*/')
+        j = s.index('/*HG_STATS_END*/', i)
+        if json.loads(s[i:j].strip()) == d:
+            return
+        payload = json.dumps(d, separators=(',', ':'), ensure_ascii=False)
+        tmp = HTML + '.tmp'
+        with open(tmp, 'w', encoding='utf-8', newline='') as f:
+            f.write(s[:i] + payload + s[j:])
+        os.replace(tmp, HTML)
+        log('首页 Star/Forks 快照已从 data/gh_stats.json 回填')
+    except Exception as e:
+        log('首页快照回填失败: %r' % (e,))
 
 
 def content_insights():
@@ -1294,6 +1355,13 @@ def build_stars_page(lang='zh'):
     months = sorted({r['ym'] for r in rows if r['ym']}, reverse=True)
     latest = months[0] if months else ''
     span = (months[-1] + ' – ' + latest) if months else '—'
+    # 首屏就按默认筛选（最近 3 个月）显示条数，避免 JS 执行前显示全量数字
+    def _ym_minus(ym, n):
+        y, m = (int(x) for x in ym.split('.'))
+        i = y * 12 + m - 1 - n
+        return '%d.%02d' % (i // 12, i % 12 + 1)
+    default_lo = _ym_minus(latest, 2) if latest else ''
+    default_n = sum(1 for r in rows if r['ym'] and r['ym'] >= default_lo) if default_lo else total
     T = {
         'title': 'Leaderboard' if is_en else '排行榜',
         'logoSub': 'Open Source Collection · Leaderboard' if is_en else '开源项目清单 · 排行榜',
@@ -1692,7 +1760,7 @@ html.dark .meta .stat.star{color:#e0b45c}
             '<div class="topactions">'
             '<a class="home-btn" href="/" title="' + T['home'] + '" aria-label="' + T['home'] + '">' + home_icon + '</a>'
             '<button class="tbtn" id="themeBtn" title="' + T['theme'] + '" aria-label="' + T['theme'] + '"></button>'
-            '<a class="tbtn lang" href="/stars?lang=' + ('zh' if is_en else 'en') + '" onclick="try{localStorage.setItem(\'hg-lang\',\'' + ('zh' if is_en else 'en') + '\')}catch(e){}" title="' + T['lang'] + '">' + T['langShort'] + '</a>'
+            '<a class="tbtn lang" href="/stars?lang=' + ('zh' if is_en else 'en') + '" onclick="try{localStorage.setItem(\'hg-lang\',\'' + ('zh' if is_en else 'en') + '\');document.cookie=\'hg-lang=' + ('zh' if is_en else 'en') + '; Path=/; Max-Age=31536000; SameSite=Lax\'}catch(e){}" title="' + T['lang'] + '">' + T['langShort'] + '</a>'
             '</div></div></header>'
             '<div class="wrap">' + sprite +
             '<div class="bar">'
@@ -1714,7 +1782,7 @@ html.dark .meta .stat.star{color:#e0b45c}
             '<span class="sep">—</span>'
             '<select id="rTo" aria-label="' + T['custom'] + '">' + opts + '</select></div></div>'
             '</div></div>'
-            '<div class="result" id="result">' + T['result'].replace('{t}', str(total)).replace('{span}', span).replace('{n}', str(total)) + '</div>'
+            '<div class="result" id="result">' + T['result'].replace('{t}', str(total)).replace('{span}', span).replace('{n}', str(default_n)) + '</div>'
             '</div>'
             '<div class="cards" id="list">' + ''.join(body) + '</div>'
             '<div class="empty" id="empty" hidden>' + T['empty'] + '</div>'
@@ -1951,7 +2019,7 @@ html.hd .side{top:22px}
             '<div class="topactions">'
             '<a class="home-btn" href="/" title="' + T['home'] + '">' + home_icon + '</a>'
             '<button class="tbtn icon-only" id="themeBtn" onclick="toggleTheme()" title="' + T['theme'] + '">' + theme_icon + '</button>'
-            '<a class="tbtn lang-btn" href="' + other_url + '" onclick="try{localStorage.setItem(\'hg-lang\',\'' + other_lang + '\')}catch(e){}" title="' + T['lang'] + '">' + other_label + '</a>'
+            '<a class="tbtn lang-btn" href="' + other_url + '" onclick="try{localStorage.setItem(\'hg-lang\',\'' + other_lang + '\');document.cookie=\'hg-lang=' + other_lang + '; Path=/; Max-Age=31536000; SameSite=Lax\'}catch(e){}" title="' + T['lang'] + '">' + other_label + '</a>'
             '</div></div></header>'
             '<div class="layout">'
             '<article class="md-body" id="mdBody">' + rendered + '</article>'
@@ -1984,6 +2052,17 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
+
+    def _pref_lang(self, q):
+        """显式 ?lang= 优先，其次 Cookie（首页/后台切换时同步写入），最后默认中文。"""
+        v = (q.get('lang') or [None])[0]
+        if v in ('zh', 'en'):
+            return v
+        for part in (self.headers.get('Cookie') or '').split(';'):
+            k, _, val = part.strip().partition('=')
+            if k == 'hg-lang' and val in ('zh', 'en'):
+                return val
+        return 'zh'
 
     def _file(self, path, content_type, extra=None, cache='no-cache'):
         if not os.path.exists(path):
@@ -2063,7 +2142,7 @@ class Handler(BaseHTTPRequestHandler):
             """公开 md 预览页（无需登录）：/md?issue=N&lang=zh|en。首页项目「详情」入口。"""
             q = parse_qs(u.query)
             issue = (q.get('issue') or [''])[0]
-            lang = (q.get('lang') or ['zh'])[0]
+            lang = self._pref_lang(q)
             name = 'HelloGitHub%03d.md' % int(issue) if issue.isdigit() else ''
             if not MD_FILE_RE.match(name):
                 self._send(404, 'Not Found', 'text/plain; charset=utf-8')
@@ -2086,7 +2165,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path == '/stars':
             """公开的排行榜页（无需登录）：/stars?lang=zh|en。"""
             q = parse_qs(u.query)
-            lang = (q.get('lang') or ['zh'])[0]
+            lang = self._pref_lang(q)
             self._send(200, build_stars_page(lang), 'text/html; charset=utf-8')
         elif path == '/admin/api/download':
             """下载指定期 md（管理界面用，需登录）。参数 issue=N&lang=zh|en。"""
@@ -2095,7 +2174,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             q = parse_qs(u.query)
             issue = (q.get('issue') or [''])[0]
-            lang = (q.get('lang') or ['zh'])[0]
+            lang = self._pref_lang(q)
             name = 'HelloGitHub%03d.md' % int(issue) if issue.isdigit() else ''
             if not MD_FILE_RE.match(name):
                 self._send(404, 'Not Found', 'text/plain; charset=utf-8')
@@ -2414,11 +2493,12 @@ def main():
         raise SystemExit('找不到 ' + HTML)
 
     st = cache_status()
+    refresh_html_stats_from_json()   # 卷内快照回填镜像内旧页面，首页/排行榜数据一致
     log('服务启动 %s:%d | 缓存状态: %s' % (args.host, args.port,
         '已存在 %sKB (%sh前)' % (st.get('offlineKB'), st.get('offlineAgeHours'))
         if st['hasOffline'] else '不存在，页面首次走在线 GitHub'))
     log('管理界面: /admin | 认证: 密码%s | 调度器: %s'
-        % ('（已覆盖）' if os.environ.get('ADMIN_TOKEN') else '888（默认，公网部署请立即修改！）',
+        % ('（环境变量已覆盖）' if os.environ.get('ADMIN_TOKEN') else '随机强密码，见 data/admin_token.txt',
            '关闭' if args.no_scheduler else '开启（时间可在管理界面调整）'))
 
     # 内置调度器：接管 crontab 的 md 同步与 Star/Forks 抓取

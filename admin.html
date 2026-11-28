@@ -803,7 +803,7 @@ const I18N={
     toastStopped:'Stop signal sent',toastNoTask:'Task not running',
   }
 };
-let lang=localStorage.getItem('hg-admin-lang')||'zh';
+let lang=localStorage.getItem('hg-lang')||'zh';
 function t(k){return (I18N[lang]||I18N.zh)[k]||I18N.zh[k]||k}
 function applyI18n(){
   document.documentElement.lang=lang==='en'?'en':'zh-CN';
@@ -825,7 +825,7 @@ function applyI18n(){
   if(cur==='scheduler'&&cronCfg.min)cronRenderQuote();
   if(cur==='logs')pollLog();
 }
-function toggleLang(){lang=lang==='zh'?'en':'zh';localStorage.setItem('hg-admin-lang',lang);applyI18n();toast(lang==='zh'?'已切换为中文':'Switched to English')}
+function toggleLang(){lang=lang==='zh'?'en':'zh';localStorage.setItem('hg-lang',lang);document.cookie='hg-lang='+lang+'; Path=/; Max-Age=31536000; SameSite=Lax';applyI18n();toast(lang==='zh'?'已切换为中文':'Switched to English')}
 
 /* ---------- 终止任务 ---------- */
 /* 定时任务卡片：立即执行（终止按钮在任务运行时才可用，状态由 pollStatus 驱动） */

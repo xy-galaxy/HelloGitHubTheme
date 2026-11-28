@@ -8,7 +8,8 @@ services:
       - "8080:8080"          # 宿主机端口:容器端口，按需改左边
     environment:
       - TZ=Asia/Shanghai
-      - ADMIN_TOKEN=888      # 管理后台密码，务必改成自己的
+      # 不设 ADMIN_TOKEN 时自动生成随机强密码，写入 ./data/admin_token.txt
+      # - ADMIN_TOKEN=改成自己的密码
       # - SYNC_TOKEN=xxx     # 手动刷新接口令牌，不设则该接口关闭
     volumes:
       - ./data:/app/data     # 数据持久化：重建容器不丢缓存/配置

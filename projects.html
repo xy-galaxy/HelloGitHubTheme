@@ -29,7 +29,7 @@
 <!-- 离线数据快照：抓取脚本生成，file:// 下 script 标签可直接加载(不受 fetch CORS 限制)。不存在时自动走网络源 -->
 <script src="data/offline.js" onerror="window.HG_OFFLINE=null"></script>
 <script src="data/sites.js" onerror="window.HG_SITES=window.HG_SITES||{}"></script>
-<script>if('scrollRestoration' in history)history.scrollRestoration='manual';try{if(localStorage.getItem('hg-theme')==='dark')document.documentElement.classList.add('dark')}catch(e){}</script>
+<script>if('scrollRestoration' in history)history.scrollRestoration='manual';try{if(localStorage.getItem('hg-theme')==='dark')document.documentElement.classList.add('dark');var _c=new URLSearchParams(location.search).get('lang');if(_c==='zh'||_c==='en'){localStorage.setItem('hg-lang',_c);document.cookie='hg-lang='+_c+'; Path=/; Max-Age=31536000; SameSite=Lax'}}catch(e){}</script>
 <!-- 部署到正式域名后，把 canonical / og:url 改成静态绝对地址可让不执行 JS 的爬虫也能识别 -->
 <script>(function(){if(!/^https?:$/.test(location.protocol))return;var u=location.href.split('#')[0],c=document.createElement('link');c.rel='canonical';c.href=u;document.head.appendChild(c);var m=document.createElement('meta');m.setAttribute('property','og:url');m.content=u;document.head.appendChild(m)})();</script>
 <style>
@@ -1216,6 +1216,7 @@ function applyLang(){
   initStatic();initFilters();updateSortBtn();apply();progScroll(0);
   if(wasCal)setCalMode(true);
   localStorage.setItem('hg-lang',lang);
+  document.cookie='hg-lang='+lang+'; Path=/; Max-Age=31536000; SameSite=Lax';
 }
 function initTheme(){
   const saved=localStorage.getItem('hg-theme')||'light';
