@@ -235,7 +235,7 @@ html.dark .rank .st svg{color:#e0b45c}
 .tips code{background:var(--soft);padding:1px 5px;border-radius:4px;font-size:11.5px;color:var(--primary)}
 .tips a{color:var(--primary);text-decoration:none}
 .tips a:hover{text-decoration:underline}
-.tips .tip-data{margin-top:10px;padding-top:10px;border-top:1px solid var(--border)}
+.tips .tip-data{margin-top:0;padding-top:0}   /* 原两条提示之间的分割线：仅剩一条提示后不再需要 */
 .totop{position:fixed;right:26px;width:42px;height:42px;border-radius:50%;background:var(--surface);border:1px solid var(--border);box-shadow:var(--shadow-hover);align-items:center;justify-content:center;cursor:pointer;color:var(--muted);z-index:40;text-decoration:none}
 .totop{bottom:28px;display:none}
 .totop.show{display:flex}
@@ -339,8 +339,7 @@ html.dark .rank .st svg{color:#e0b45c}
 .boot-hint{display:none;font-size:12px;color:var(--muted);line-height:1.7;margin-top:14px;text-align:left;background:var(--soft);padding:10px 12px;border-radius:8px}
 .boot-btn{display:none;margin-top:16px;height:34px;padding:0 18px;background:#1e80ff;border:none;border-radius:8px;color:#fff;font-size:13px;font-weight:600;cursor:pointer}
 .boot-btn:hover{filter:brightness(1.08)}
-.sitelink.in-tips{margin-top:12px;padding-top:12px}
-.sitelink.in-tips + .sitelink.in-tips{border-top:1px solid var(--border)}   /* 只在两个入口之间保留分割线，第一条不要 */
+.sitelink.in-tips{margin-top:12px;padding-top:12px;border-top:1px solid var(--border)}   /* 入口上方保留分割线 */
 #tipStars{display:none}               /* 排行榜入口：仅当小贴士吸顶时显示 */
 .tip-card.pinned #tipStars{display:flex}
 #tipStars .star-ico{fill:#f5a623;stroke:none}   /* 黄色星星 */
