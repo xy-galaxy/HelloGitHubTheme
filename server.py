@@ -1103,17 +1103,8 @@ _insights_lock = threading.Lock()
 _insights_cache = {'key': None, 'data': None}
 
 
-def _read_gh_stats():
-    """排行榜 Star/Forks 快照：优先读 data/gh_stats.json（Docker 挂载卷，容器重建不丢），
-    不存在或为空时回退 projects.html 内嵌快照 /*HG_STATS_START*/ {"owner/repo": [star, fork]} /*HG_STATS_END*/。"""
-    try:
-        p = os.path.join(DATA, 'gh_stats.json')
-        if os.path.exists(p):
-            d = json.load(open(p, encoding='utf-8'))
-            if isinstance(d, dict) and d:
-                return d
-    except Exception:
-        pass
+def _embedded_gh_stats():
+    """读 projects.html 内嵌快照 /*HG_STATS_START*/ {"owner/repo": [star, fork]} /*HG_STATS_END*/。"""
     try:
         s = open(HTML, encoding='utf-8').read()
         i = s.index('/*HG_STATS_START*/') + len('/*HG_STATS_START*/')
@@ -1124,26 +1115,44 @@ def _read_gh_stats():
         return {}
 
 
+def _read_gh_stats():
+    """排行榜 Star/Forks 快照：合并卷内 JSON 与页面内嵌快照，条数取两者之并集，
+    卷内值（较新）覆盖内嵌值。避免某次按期同步只写少量数据时覆盖掉全量快照。"""
+    d = _embedded_gh_stats()
+    try:
+        p = os.path.join(DATA, 'gh_stats.json')
+        if os.path.exists(p):
+            j = json.load(open(p, encoding='utf-8'))
+            if isinstance(j, dict):
+                d.update(j)
+    except Exception:
+        pass
+    return d
+
+
 def refresh_html_stats_from_json():
-    """容器重建后 projects.html 回到镜像内旧快照；用卷内 gh_stats.json 回填，保持首页与排行榜一致。"""
+    """容器重建后 projects.html 回到镜像内旧快照；用卷内 JSON 合并回填，且绝不缩减已有数据。"""
     p = os.path.join(DATA, 'gh_stats.json')
     try:
         if not os.path.exists(p):
             return
-        d = json.load(open(p, encoding='utf-8'))
-        if not isinstance(d, dict) or not d:
+        j = json.load(open(p, encoding='utf-8'))
+        if not isinstance(j, dict) or not j:
             return
         s = open(HTML, encoding='utf-8').read()
         i = s.index('/*HG_STATS_START*/') + len('/*HG_STATS_START*/')
-        j = s.index('/*HG_STATS_END*/', i)
-        if json.loads(s[i:j].strip()) == d:
+        j_end = s.index('/*HG_STATS_END*/', i)
+        embedded = json.loads(s[i:j_end].strip()) or {}
+        merged = dict(embedded)
+        merged.update(j)   # 新值覆盖旧值，但保留内嵌里 JSON 没有的条目
+        if merged == embedded:
             return
-        payload = json.dumps(d, separators=(',', ':'), ensure_ascii=False)
+        payload = json.dumps(merged, separators=(',', ':'), ensure_ascii=False)
         tmp = HTML + '.tmp'
         with open(tmp, 'w', encoding='utf-8', newline='') as f:
-            f.write(s[:i] + payload + s[j:])
+            f.write(s[:i] + payload + s[j_end:])
         os.replace(tmp, HTML)
-        log('首页 Star/Forks 快照已从 data/gh_stats.json 回填')
+        log('首页 Star/Forks 快照已合并回填: %d → %d 条' % (len(embedded), len(merged)))
     except Exception as e:
         log('首页快照回填失败: %r' % (e,))
 

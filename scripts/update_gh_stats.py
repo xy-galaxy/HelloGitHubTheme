@@ -55,18 +55,19 @@ def atomic_json(path, obj):
 
 
 def load_stats():
-    """依次读持久进度、旧版进度、快照副本；兼容迁移旧位置的数据。"""
-    for p, migrate in ((PROGRESS_FILE, False), (OLD_PROGRESS_FILE, True), (STATS_JSON, False)):
+    """合并快照副本、旧版进度与当前进度：条数取并集，进度文件中的新值优先。"""
+    out = {}
+    for p in (STATS_JSON, OLD_PROGRESS_FILE, PROGRESS_FILE):
         try:
             with open(p, encoding='utf-8') as f:
                 d = json.load(f)
             if isinstance(d, dict) and d:
-                if migrate:
-                    atomic_json(PROGRESS_FILE, d)   # 旧进度迁移到持久目录
-                return d
+                out.update(d)
         except Exception:
             pass
-    return {}
+    if os.path.exists(OLD_PROGRESS_FILE):
+        atomic_json(PROGRESS_FILE, out)   # 旧位置数据合并后迁移到持久目录
+    return out
 
 
 def _curl_cmd(extra):
@@ -140,12 +141,20 @@ def e404(head):
 
 
 def write_html(stats, repos):
-    """把快照写回 projects.html,原子替换,写坏时保留原文件。"""
+    """把快照写回 projects.html 与 data/gh_stats.json，原子替换；合并已有数据，绝不缩减。"""
     html = open(HTML_FILE, encoding='utf-8').read()
     i = html.find(MARK_START)
     j = html.find(MARK_END)
     if i < 0 or j < 0 or j <= i:
         raise RuntimeError('projects.html 中找不到 HG_STATS 标记,拒绝写入')
+    try:
+        old = json.loads(html[i + len(MARK_START):j].strip())
+        if isinstance(old, dict):
+            merged = dict(old)
+            merged.update(stats)   # 新抓取值覆盖旧值，旧快照中本次没抓到的条目保留
+            stats = merged
+    except Exception:
+        pass
     payload = json.dumps(stats, separators=(',', ':'), ensure_ascii=False)
     new_html = html[:i + len(MARK_START)] + payload + html[j:]
     tmp = HTML_FILE + '.tmp'
