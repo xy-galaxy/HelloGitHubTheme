@@ -1,4 +1,4 @@
-# HelloGitHubPro 部署镜像
+# HelloGitHubTheme 部署镜像
 # 零第三方依赖，仅需 Python 标准库；curl 供服务端抓取子进程使用
 FROM python:3.12-slim
 

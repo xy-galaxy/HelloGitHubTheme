@@ -1,4 +1,4 @@
-# HelloGitHubPro
+# HelloGitHubTheme
 
 一个 HelloGitHub 月刊项目浏览站：**零第三方依赖**的单文件前端 + Python 标准库服务端，自带管理后台与内置调度器。数据来自官方仓库 [521xueweihan/HelloGitHub](https://github.com/521xueweihan/HelloGitHub) 的 `content/*.md`，首次部署无需预置数据，服务端启动后会自动抓取并缓存到本地。
 

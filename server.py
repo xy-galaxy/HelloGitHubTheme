@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""HelloGitHubPro 服务端入口（零第三方依赖，仅用 Python 标准库）。
+"""HelloGitHubTheme 服务端入口（零第三方依赖，仅用 Python 标准库）。
 
 职责:
     1. 托管 projects.html 与 data/offline.js（服务器本地缓存，秒开）。

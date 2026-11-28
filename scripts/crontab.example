@@ -1,4 +1,4 @@
-# HelloGitHubPro 服务器端定时任务配置示例
+# HelloGitHubTheme 服务器端定时任务配置示例
 # 用法：crontab -e 把下面内容按需复制进去，把 /path/to 换成实际项目路径
 #
 # ★ 注意：server.py 已内置调度器（默认开启，时间在 /admin 管理界面可配），
@@ -13,11 +13,11 @@ PATH=/usr/local/bin:/usr/bin:/bin
 # 1) md 数据同步：每天上午 9 点检查一次（官方每月 28 号左右更新，但实际会漂移到 26~31 号，
 #    甚至月初补发，所以每天查一次才不漏。检查成本极低：未更新时只调 1 次 API + 秒级退出）
 #    --if-stale 20 保证与上次不足 20 小时则跳过，避免重启/重复触发时重复抓取
-0 9 * * * cd /path/to/HelloGitHubPro && /usr/bin/python3 scripts/fetch_offline.py --if-stale 20 >> data/sync.log 2>&1
+0 9 * * * cd /path/to/HelloGitHubTheme && /usr/bin/python3 scripts/fetch_offline.py --if-stale 20 >> data/sync.log 2>&1
 
 # 2) Star/Forks 全量抓取：每天凌晨 3 点（约 25~40 分钟，错开 md 同步）
 #    --force 全量重抓，抓完后写回 projects.html 的 GH_STATS 快照
-0 3 * * * cd /path/to/HelloGitHubPro && /usr/bin/python3 scripts/update_gh_stats.py --force >> data/stats.log 2>&1
+0 3 * * * cd /path/to/HelloGitHubTheme && /usr/bin/python3 scripts/update_gh_stats.py --force >> data/stats.log 2>&1
 
 # 3) 服务进程守护（可选）：若用 systemd 管理则不需要这一行
-# @reboot cd /path/to/HelloGitHubPro && nohup /usr/bin/python3 server.py >> data/server.log 2>&1 &
+# @reboot cd /path/to/HelloGitHubTheme && nohup /usr/bin/python3 server.py >> data/server.log 2>&1 &

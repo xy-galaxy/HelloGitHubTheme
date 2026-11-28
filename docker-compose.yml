@@ -1,8 +1,8 @@
 services:
-  hellogithub:
+  hellogithubtheme:
     build: .
-    image: hellogithub-pro:latest
-    container_name: hellogithub-pro
+    image: hellogithubtheme:latest
+    container_name: hellogithubtheme
     restart: unless-stopped
     ports:
       - "8080:8080"          # 宿主机端口:容器端口，按需改左边
