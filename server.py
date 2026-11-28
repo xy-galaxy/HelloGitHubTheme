@@ -1608,13 +1608,21 @@ html.dark .meta .stat.star{color:#e0b45c}
   var toTop=document.getElementById('toTop');
   if(toTop)toTop.onclick=function(){window.scrollTo(0,0)};
 
-  /* 顶栏随滚动隐藏 / 显示：向下累计滚过约 2 个卡片高度(360px)才收起（阅读意图明确），
-     向上回滚约 1 个卡片高度(180px)即露出，回到顶部必然显示 */
-  var root=document.documentElement,ref=null,hid=false;   /* ref 惰性初始化：首个滚动事件只定基准，防止锚点跳转/滚动恢复被误判为向下滚动 */
+  /* 顶栏随滚动隐藏 / 显示：向下累计滚过约 3 个卡片高度(540px)才收起（阅读意图明确），
+     向上回滚约 2 个卡片高度(360px)即露出，回到顶部必然显示 */
+  var root=document.documentElement,ref=null,hid=false;   /* ref 惰性初始化：首个滚动事件只定基准 */
+  /* 只有用户真实输入(wheel/touch/按键/拖动)引起的滚动才参与显隐；
+     图片加载触发的滚动锚定(hash/页面恢复等)只重置基准，不误判为用户滚动 */
+  var userScrollUntil=0,progUntil=0;
+  function markUserScroll(){userScrollUntil=performance.now()+450}
+  ['wheel','touchmove','pointerdown'].forEach(function(ev){window.addEventListener(ev,markUserScroll,{passive:true})});
+  window.addEventListener('keydown',function(e){if(['ArrowDown','ArrowUp','PageDown','PageUp',' ','Home','End'].indexOf(e.key)>=0)markUserScroll()});
+  document.addEventListener('click',function(e){if(e.target.closest&&e.target.closest('a[href^="#"]'))progUntil=performance.now()+400});
   window.addEventListener('scroll',function(){
     var y=window.scrollY;
     if(toTop)toTop.classList.toggle('show',y>240);
     if(ref===null){ref=y;return}
+    if(performance.now()<progUntil||y>8&&performance.now()>userScrollUntil){ref=y;return}
     var dy=y-ref,want=hid;
     if(y<=8){want=false}
     else if(!hid){
@@ -1859,11 +1867,18 @@ html.hd .side{top:22px}
   });
   var totalEl=document.getElementById('tocTotal');if(totalEl)totalEl.textContent=total+'__UNIT__';
   if(links.length)links[0].classList.add('active');
-  // 顶栏随滚动隐藏 / 显示：向下累计滚过约 2 个卡片高度(360px)才收起，向上回滚约 1 个卡片高度(180px)即露出，回到顶部必然显示
-  var rootEl=document.documentElement,ref=null,hidHd=false;   /* ref 惰性初始化：首个滚动事件只定基准，防止详情页锚点跳转被误判为向下滚动 */
+  // 顶栏随滚动隐藏 / 显示：下滚约 3 个卡片高度(540px)才收起，回滚约 2 个卡片高度(360px)即露出，回顶恒显示
+  var rootEl=document.documentElement,ref=null,hidHd=false;   /* ref 惰性初始化：首个滚动事件只定基准 */
+  /* 只统计用户真实输入引起的滚动；图片加载撑高页面触发的滚动锚定只重置基准，不误判 */
+  var userScrollUntil=0,progUntil=0;
+  function markUserScroll(){userScrollUntil=performance.now()+450}
+  ['wheel','touchmove','pointerdown'].forEach(function(ev){window.addEventListener(ev,markUserScroll,{passive:true})});
+  window.addEventListener('keydown',function(e){if(['ArrowDown','ArrowUp','PageDown','PageUp',' ','Home','End'].indexOf(e.key)>=0)markUserScroll()});
+  document.addEventListener('click',function(e){if(e.target.closest&&e.target.closest('a[href^="#"]'))progUntil=performance.now()+400});
   window.addEventListener('scroll',function(){
     var y=window.pageYOffset;
     if(ref===null){ref=y;return}
+    if(performance.now()<progUntil||y>8&&performance.now()>userScrollUntil){ref=y;return}
     var dy=y-ref,want=hidHd;
     if(y<=8){want=false}
     else if(!hidHd){

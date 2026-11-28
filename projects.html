@@ -1290,8 +1290,13 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!Be('imgview').clas
 $('theme').addEventListener('click',()=>{const dark=document.documentElement.classList.toggle('dark');updateThemeText();render();if(calMode)$('calInline').innerHTML=calHtml();localStorage.setItem('hg-theme',dark?'dark':'light')});
 $('lang').addEventListener('click',()=>{lang=lang==='zh'?'en':'zh';applyLang()});
 $('home').addEventListener('click',e=>{e.preventDefault();cat='';issue='';jump=0;curIssue=MAXI;$('q').value='';$('jump').value=MAXI;saveView();apply();progScroll(0)});
-let ref=null,hidTop=false,hy=0,targetHy=0,raf=null,progUntil=0;
+let ref=null,hidTop=false,hy=0,targetHy=0,raf=null,progUntil=0,userScrollUntil=0;
 const MAXH=62,GAP_END=120;
+/* 只统计用户真实输入引起的滚动；图片加载撑高页面触发的滚动锚定只重置基准，不误判 */
+function markUserScroll(){userScrollUntil=performance.now()+450}
+['wheel','touchmove','pointerdown'].forEach(ev=>window.addEventListener(ev,markUserScroll,{passive:true}));
+window.addEventListener('keydown',e=>{if(['ArrowDown','ArrowUp','PageDown','PageUp',' ','Home','End'].includes(e.key))markUserScroll()});
+document.addEventListener('click',e=>{if(e.target.closest?.('a[href^="#"]'))progUntil=performance.now()+400});
 /* 程序化跳转（筛选/翻期/排序等）标记：这类 scroll 不控制 header 显隐，只有用户真实滚动才控制 */
 function progScroll(top){progUntil=performance.now()+200;window.scrollTo(0,top);if(top<=4)setTarget(0)}
 function applyVars(){
@@ -1313,6 +1318,7 @@ window.addEventListener('scroll',()=>{
   if(prog){ref=y;return}   /* 程序化跳转（筛选/翻期等）不参与显隐，基准点跟随 */
   if(ref===null){ref=y;return}   /* 首个滚动事件只定基准：锚点跳转/滚动恢复不计入显隐判定 */
   if(y<=4){hidTop=false;setTarget(0);ref=y}   /* 回到顶部恒显示 */
+  else if(performance.now()>userScrollUntil){ref=y}   /* 非用户滚动（图片加载/滚动锚定等）只重置基准 */
   else{
     const dy=y-ref;
     if(!hidTop){
