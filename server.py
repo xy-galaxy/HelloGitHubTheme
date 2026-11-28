@@ -1608,19 +1608,21 @@ html.dark .meta .stat.star{color:#e0b45c}
   var toTop=document.getElementById('toTop');
   if(toTop)toTop.onclick=function(){window.scrollTo(0,0)};
 
-  /* 顶栏随滚动隐藏 / 显示（与首页一致）：向下滚收上去，向上滚露出来，回到顶部必然显示 */
-  var root=document.documentElement,lastY=window.scrollY,hid=false;
+  /* 顶栏随滚动隐藏 / 显示：向下累计滚过约 2 个卡片高度(360px)才收起（阅读意图明确），
+     向上回滚约 1 个卡片高度(180px)即露出，回到顶部必然显示 */
+  var root=document.documentElement,ref=window.scrollY,hid=false;
   window.addEventListener('scroll',function(){
-    var y=window.scrollY,dy=y-lastY,want=hid;
+    var y=window.scrollY,dy=y-ref,want=hid;
     if(toTop)toTop.classList.toggle('show',y>240);
-    if(y<=8)want=false;
-    else if(dy>6)want=true;
-    else if(dy<-6)want=false;
+    if(y<=8){want=false}
+    else if(!hid){
+      if(dy>=360)want=true;        /* 显示中：向下净滚约 2 个卡片高度才隐藏 */
+      else if(dy<0)ref=y;          /* 上滚时基准点跟随，重新累计向下距离 */
+    }else if(-dy>=180){want=false} /* 隐藏中：上滚约 1 个卡片高度即恢复 */
     if(want!==hid){
-      hid=want;root.classList.toggle('hd',hid);
+      hid=want;ref=y;root.classList.toggle('hd',hid);
       if(hid&&menu&&!menu.hidden)openMenu(false);
     }
-    lastY=y;
   },{passive:true});
   /* 点卡片空白处 → 打开 GitHub 仓库 */
   list.addEventListener('click',function(e){
@@ -1854,15 +1856,16 @@ html.hd .side{top:22px}
   });
   var totalEl=document.getElementById('tocTotal');if(totalEl)totalEl.textContent=total+'__UNIT__';
   if(links.length)links[0].classList.add('active');
-  // 顶栏随滚动隐藏 / 显示（与首页一致）
-  var rootEl=document.documentElement,lastY=window.pageYOffset,hidHd=false;
+  // 顶栏随滚动隐藏 / 显示：向下累计滚过约 2 个卡片高度(360px)才收起，向上回滚约 1 个卡片高度(180px)即露出，回到顶部必然显示
+  var rootEl=document.documentElement,ref=window.pageYOffset,hidHd=false;
   window.addEventListener('scroll',function(){
-    var y=window.pageYOffset,dy=y-lastY,want=hidHd;
-    if(y<=8)want=false;
-    else if(dy>6)want=true;
-    else if(dy<-6)want=false;
-    if(want!==hidHd){hidHd=want;rootEl.classList.toggle('hd',hidHd)}
-    lastY=y;
+    var y=window.pageYOffset,dy=y-ref,want=hidHd;
+    if(y<=8){want=false}
+    else if(!hidHd){
+      if(dy>=360)want=true;        /* 显示中：向下净滚约 2 个卡片高度才隐藏 */
+      else if(dy<0)ref=y;          /* 上滚时基准点跟随，重新累计向下距离 */
+    }else if(-dy>=180){want=false} /* 隐藏中：上滚约 1 个卡片高度即恢复 */
+    if(want!==hidHd){hidHd=want;ref=y;rootEl.classList.toggle('hd',hidHd)}
   },{passive:true});
   // 返回顶部
   var toTop=document.getElementById('toTop');
