@@ -6,7 +6,9 @@ ENV TZ=Asia/Shanghai \
     PYTHONUNBUFFERED=1
 
 # curl: server.py 抓取脚本以 curl 子进程方式调用
-RUN apt-get update \
+# apt 源换成腾讯云镜像（国内服务器直连 deb.debian.org 极慢；非腾讯云可换成 mirrors.aliyun.com 等）
+RUN sed -i 's|deb.debian.org|mirrors.cloud.tencent.com|g' /etc/apt/sources.list.d/debian.sources \
+    && apt-get update \
     && apt-get install -y --no-install-recommends curl tzdata \
     && rm -rf /var/lib/apt/lists/* \
     && ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
