@@ -1317,7 +1317,8 @@ window.addEventListener('scroll',()=>{
     if(!hidTop){
       if(dy>=360){hidTop=true;setTarget(MAXH);ref=y}   /* 向下净滚约 2 个卡片高度才隐藏 */
       else if(dy<0)ref=y;                              /* 上滚时基准点跟随，重新累计 */
-    }else if(-dy>=180){hidTop=false;setTarget(0);ref=y} /* 上滚约 1 个卡片高度即恢复 */
+    }else if(dy>0)ref=y;                               /* 隐藏中：下滚基准跟随，回滚量从当前最低点起算 */
+    else if(-dy>=180){hidTop=false;setTarget(0);ref=y} /* 上滚约 1 个卡片高度即恢复 */
   }
 });
 applyVars();
