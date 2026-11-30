@@ -8,6 +8,9 @@ scripts/.sample.md
 scripts/.body.tmp
 scripts/.hdr.tmp
 scripts/.fetch.tmp
+scripts/.trending_body.tmp
+scripts/.trending_hdr.tmp
+scripts/.trending.tmp
 scripts/.imgtest.webp
 scripts/.t.webp
 scripts/stats_progress.json

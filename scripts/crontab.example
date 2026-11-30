@@ -10,14 +10,24 @@
 SHELL=/bin/bash
 PATH=/usr/local/bin:/usr/bin:/bin
 
-# 1) md 数据同步：每天上午 9 点检查一次（官方每月 28 号左右更新，但实际会漂移到 26~31 号，
-#    甚至月初补发，所以每天查一次才不漏。检查成本极低：未更新时只调 1 次 API + 秒级退出）
-#    --if-stale 20 保证与上次不足 20 小时则跳过，避免重启/重复触发时重复抓取
-0 9 * * * cd /path/to/HelloGitHubTheme && /usr/bin/python3 scripts/fetch_offline.py --if-stale 20 >> data/sync.log 2>&1
+# 1) md 数据同步：每天 09:00 与 18:00 各检查一次（官方每月 28 号左右更新，但实际会漂移到
+#    26~31 号，甚至月初补发，所以一天查两次才不漏。检查成本极低：未更新时只调 1 次 API + 秒级退出）
+#    --if-stale 2 保证 09:00 / 18:00 两次都真正检查（间隔 9h / 15h），又避免 2 小时内重复触发叠加跑
+0 9,18 * * * cd /path/to/HelloGitHubTheme && /usr/bin/python3 scripts/fetch_offline.py --if-stale 2 >> data/sync.log 2>&1
 
-# 2) Star/Forks 全量抓取：每天凌晨 3 点（约 25~40 分钟，错开 md 同步）
+# 2) Star/Forks 全量抓取：每天 03:00 与 12:00（约 25~40 分钟，错开 md 同步）
 #    --force 全量重抓，抓完后写回 projects.html 的 GH_STATS 快照
-0 3 * * * cd /path/to/HelloGitHubTheme && /usr/bin/python3 scripts/update_gh_stats.py --force >> data/stats.log 2>&1
+0 3,12 * * * cd /path/to/HelloGitHubTheme && /usr/bin/python3 scripts/update_gh_stats.py --force >> data/stats.log 2>&1
 
 # 3) 服务进程守护（可选）：若用 systemd 管理则不需要这一行
 # @reboot cd /path/to/HelloGitHubTheme && nohup /usr/bin/python3 server.py >> data/server.log 2>&1 &
+
+# 4) GitHub Trending 全网榜（日/周/月榜）：每小时整点抓取一次
+#    抓 github.com/trending?since=daily|weekly|monthly 三个页面，写入 data/trending.json，
+#    供排行榜页的「日榜/周榜/月榜」tab 使用。每小时仅 3 次请求，不会触发 GitHub 限流。
+#    注：内置调度器默认已启用此项（trendingCron=0 * * * *），仅当 --no-scheduler 时才需 crontab。
+0 * * * * cd /path/to/HelloGitHubTheme && /usr/bin/python3 scripts/fetch_trending.py >> data/trending.log 2>&1
+
+# 5) 项目官网同步（GitHub About → Website）：每 2 小时补齐一次
+#    已抓过的仓库（含「没有官网」的空结果）会跳过，命中 API 限额自动停、下次续跑
+0 */2 * * * cd /path/to/HelloGitHubTheme && /usr/bin/python3 scripts/fetch_sites.py >> data/sites.log 2>&1

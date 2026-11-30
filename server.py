@@ -43,6 +43,9 @@ MANIFEST = os.path.join(DATA, 'manifest.json')
 SYNC_LOG = os.path.join(DATA, 'sync.log')
 STATS_LOG = os.path.join(DATA, 'stats.log')
 SITES_LOG = os.path.join(DATA, 'sites.log')
+TRENDING_JSON = os.path.join(DATA, 'trending.json')
+TRENDING_LOG = os.path.join(DATA, 'trending.log')
+TRENDING_SCRIPT = os.path.join(ROOT, 'scripts', 'fetch_trending.py')
 ADMIN_CFG_FILE = os.path.join(DATA, 'admin_config.json')
 ICONS_DIR = os.path.join(DATA, 'icons')
 MD_DIR = os.path.join(DATA, 'md')
@@ -56,6 +59,34 @@ STATS_SCRIPT = os.path.join(ROOT, 'scripts', 'update_gh_stats.py')
 SITES_SCRIPT = os.path.join(ROOT, 'scripts', 'fetch_sites.py')
 PY = sys.executable or 'python3'
 SYNC_TOKEN = os.environ.get('SYNC_TOKEN', '')
+
+# 顶栏「我的收藏」按钮骨架：服务端随首屏 HTML 一起输出，
+# 不再等 assets/fav-widget.js 执行时才插入（那会让顶栏整排先少一格再左移 45px）。
+FAV_STAR_SVG = ('<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" '
+                'stroke-linejoin="round" aria-hidden="true">'
+                '<path d="M10 2.4l2.4 4.9 5.4.8-3.9 3.8.9 5.4L10 14.7l-4.8 2.6.9-5.4L2.2 8.1l5.4-.8z"/></svg>')
+FAV_MAG_SVG = ('<svg class="fw-mag" viewBox="0 0 16 16" fill="none" stroke="currentColor" '
+               'stroke-width="1.5" stroke-linecap="round" aria-hidden="true">'
+               '<circle cx="7" cy="7" r="4.6"/><path d="M10.4 10.4L14 14"/></svg>')
+
+
+def fav_wrap_html(label, ph=None):
+    """预渲染收藏组件骨架；js 检测到已存在则直接复用，避免重复插入与重排。
+
+    结构与 assets/fav-widget.js 的 mount() 严格对应：
+    头部是「搜索框 + 计数」，没有底栏与清空。任一处对不上，js 会判定骨架残缺并整块重建。
+    """
+    lab = html.escape(label or '')
+    p = html.escape(ph or '搜索收藏')
+    return ('<div class="fw-wrap">'
+            '<button class="fw-btn" type="button" aria-haspopup="true" aria-expanded="false"'
+            ' title="' + lab + '" aria-label="' + lab + '">' + FAV_STAR_SVG + '</button>'
+            '<div class="fw-pop" hidden><div class="fw-head">'
+            '<label class="fw-search">' + FAV_MAG_SVG
+            + '<input class="fw-input" type="search" placeholder="' + p + '"'
+            ' aria-label="' + p + '" autocomplete="off" spellcheck="false"></label>'
+            '<span class="fw-sub"></span>'
+            '</div><div class="fw-list"></div></div></div>')
 
 
 def _admin_token():
@@ -714,8 +745,24 @@ def run_sites(args=None):
     return True, ('第 %s 期官网抓取已启动' % spec) if spec else '官网同步已启动'
 
 
+# ===== GitHub Trending 全网榜抓取（fetch_trending.py；每天 1 次，3 个请求）=====
+_trending_lock = threading.Lock()
+_trending_state = {'running': False, 'lastResult': '', 'lastRun': 0}
+
+
+def run_trending(args=None):
+    """抓取 GitHub Trending 日/周/月榜，写入 data/trending.json。返回 (是否启动, 说明)。"""
+    with _trending_lock:
+        if _trending_state['running']:
+            return False, 'Trending 抓取正在进行中'
+        _trending_state['running'] = True
+    cmd = [PY, TRENDING_SCRIPT] + (args or [])
+    _set_focus('trending', '', '同步 Trending 榜单')
+    _start_process('trending', cmd, TRENDING_LOG, _trending_state, _trending_lock, 'Trending 抓取')
+    return True, 'Trending 抓取已启动'
+
+
 def run_issue_all(spec):
-    """按期同步全部数据：串行抓该期图标 + Star/Forks，复用 sync 锁与终止机制。"""
     with _lock:
         if _state['running']:
             return False, '同步正在进行中'
@@ -767,12 +814,13 @@ def run_issue_all(spec):
 # 格式: 分 时 日 月 周  （* / 逗号列表 / 范围 / 步长 均可）
 # 配置持久化在 data/admin_config.json，重启不丢。
 DEFAULT_ADMIN_CFG = {
-    'mdEnabled': True, 'mdCron': '0 9 * * *',          # 每天 09:00
-    'statsEnabled': True, 'statsCron': '0 3 * * *',    # 每天 03:00
-    'sitesEnabled': True, 'sitesCron': '0 2 * * *',    # 每天 02:00：补齐还没抓官网的项目
+    'mdEnabled': True, 'mdCron': '0 9,18 * * *',        # 每天 09:00 与 18:00
+    'statsEnabled': True, 'statsCron': '0 3,12 * * *',  # 每天 03:00 与 12:00
+    'sitesEnabled': True, 'sitesCron': '0 */2 * * *',   # 每 2 小时一次：补齐还没抓官网的项目（已抓过的跳过）
+    'trendingEnabled': True, 'trendingCron': '0 * * * *',  # 每小时一次：抓 GitHub Trending 日/周/月榜
 }
-_sched_state = {'mdLastMin': '', 'statsLastMin': '', 'sitesLastMin': '',
-                'nextMd': 0, 'nextStats': 0, 'nextSites': 0}
+_sched_state = {'mdLastMin': '', 'statsLastMin': '', 'sitesLastMin': '', 'trendingLastMin': '',
+                'nextMd': 0, 'nextStats': 0, 'nextSites': 0, 'nextTrending': 0}
 
 
 def cron_match(expr, tm):
@@ -832,6 +880,36 @@ def cron_next(expr, now):
     return 0
 
 
+def cron_syntax_ok(expr):
+    """快速校验 5 段 cron 的字段数与取值范围（不计算下次触发时间，可高频调用）。"""
+    fields = str(expr or '').split()
+    if len(fields) != 5:
+        return False
+    for field, (lo, hi) in zip(fields, ((0, 59), (0, 23), (1, 31), (1, 12), (0, 6))):
+        for part in field.split(','):
+            if not part:
+                return False
+            base = part
+            if '/' in part:
+                base, _, step = part.partition('/')
+                if not step.isdigit() or int(step) <= 0:
+                    return False
+            if base == '*':
+                continue
+            if '-' in base:
+                a, _, b = base.partition('-')
+                if not (a.isdigit() and b.isdigit()):
+                    return False
+                if not (lo <= int(a) <= int(b) <= hi):
+                    return False
+            elif base.isdigit():
+                if not (lo <= int(base) <= hi):
+                    return False
+            else:
+                return False
+    return True
+
+
 def load_admin_cfg():
     cfg = dict(DEFAULT_ADMIN_CFG)
     try:
@@ -847,13 +925,15 @@ def load_admin_cfg():
             cfg['statsCron'] = '0 %d * * *' % int(d['statsHour'])
         cfg.pop('mdHour', None)
         cfg.pop('statsHour', None)
-        for k in ('mdCron', 'statsCron'):
-            if not cron_match(cfg[k], time.localtime()):
-                # 表达式不合法时至少能被解析：检查字段数
-                if len(str(cfg[k]).split()) != 5:
-                    cfg[k] = DEFAULT_ADMIN_CFG[k]
-    except Exception:
-        pass
+        # 表达式不合法（字段数 / 取值范围）时回退默认值，避免调度器拿到脏数据
+        for k in ('mdCron', 'statsCron', 'sitesCron', 'trendingCron'):
+            if not cron_syntax_ok(cfg.get(k)):
+                cfg[k] = DEFAULT_ADMIN_CFG[k]
+    except Exception as e:
+        try:
+            log('读取调度配置失败，本次使用默认值: %r' % (e,))
+        except Exception:
+            pass
     return cfg
 
 
@@ -873,9 +953,10 @@ def scheduler_loop():
             now = time.time()
             minute_key = time.strftime('%Y%m%d%H%M', time.localtime(now))
             for key, en_key, nxt_key, last_key, runner, kw in (
-                ('mdCron', 'mdEnabled', 'nextMd', 'mdLastMin', run_sync, {'args': ['--if-stale', '20']}),
+                ('mdCron', 'mdEnabled', 'nextMd', 'mdLastMin', run_sync, {'args': ['--if-stale', '2']}),
                 ('statsCron', 'statsEnabled', 'nextStats', 'statsLastMin', run_stats, {}),
                 ('sitesCron', 'sitesEnabled', 'nextSites', 'sitesLastMin', run_sites, {}),
+                ('trendingCron', 'trendingEnabled', 'nextTrending', 'trendingLastMin', run_trending, {}),
             ):
                 if not cfg.get(en_key):
                     _sched_state[nxt_key] = 0
@@ -1140,6 +1221,21 @@ def _read_gh_stats():
     return d
 
 
+def _read_trending():
+    """读取 data/trending.json（GitHub Trending 日/周/月榜）。文件不存在或损坏返回空结构。"""
+    out = {'updated': 0, 'updatedAt': '', 'boards': {}}
+    try:
+        with open(TRENDING_JSON, encoding='utf-8') as f:
+            d = json.load(f)
+        if isinstance(d, dict) and isinstance(d.get('boards'), dict):
+            out['updated'] = d.get('updated', 0)
+            out['updatedAt'] = d.get('updatedAt', '')
+            out['boards'] = d['boards']
+    except Exception:
+        pass
+    return out
+
+
 def refresh_html_stats_from_json():
     """容器重建后 projects.html 回到镜像内旧快照；用卷内数据合并回填，且绝不缩减已有数据。"""
     j = _disk_stats()
@@ -1352,12 +1448,22 @@ def _split_desc(d):
     return d[:44], d[44:].strip()
 
 
+def _linkify_md(d):
+    """详情里的 [文字](链接) 转成可点链接，与首页卡片的 linkify 一致。"""
+    s = html.escape(d or '')
+    return re.sub(r'\[([^\]]+)\]\((https?://[^)\s]+)\)',
+                  lambda m: '<a href="' + m.group(2) + '" target="_blank" rel="noopener">'
+                            + m.group(1) + '</a>', s)
+
+
 def build_stars_page(lang='zh'):
     """公开的排行榜页（无需登录）：/stars?lang=zh|en。
-    卡片式榜单，按 Star / Forks 排序，可按收录时间（快捷区间/自定义范围）筛选。"""
+    卡片式榜单，按 Star / Forks 排序，可按收录时间（快捷区间/自定义范围）筛选。
+    顶部 tab：所有仓库(默认，本地 4305 个) / 日榜 / 周榜 / 月榜（GitHub 全网 Trending）。"""
     is_en = (lang == 'en')
     cards = repo_cards()
     gh = _read_gh_stats()
+    trending = _read_trending()
     rows = []
     for repo, v in gh.items():
         try:
@@ -1383,6 +1489,8 @@ def build_stars_page(lang='zh'):
         'title': 'Leaderboard' if is_en else '排行榜',
         'logoSub': 'Open Source Collection · Leaderboard' if is_en else '开源项目清单 · 排行榜',
         'home': 'Back to home' if is_en else '返回首页',
+        'fav': 'My favorites' if is_en else '我的收藏',
+        'favSearch': 'Search favorites' if is_en else '搜索收藏',
         'theme': 'Toggle theme' if is_en else '切换主题',
         'lang': 'Switch language' if is_en else '切换语言',
         'langShort': '中' if is_en else 'EN',
@@ -1394,13 +1502,28 @@ def build_stars_page(lang='zh'):
         'y1': 'Last 1 year' if is_en else '最近 1 年',
         'y3': 'Last 3 years' if is_en else '最近 3 年',
         'custom': 'Custom' if is_en else '自定义',
-        'result': ('{t} repositories · {span} · {n} shown' if is_en else '共 {t} 个仓库 · 收录 {span} · 当前 {n} 条'),
+        'result': ('{span} · {n} shown' if is_en else '收录 {span} · 当前 {n} 条'),
+        'sort': 'Sort' if is_en else '排序',
         'empty': 'Nothing matches the current filters.' if is_en else '没有符合条件的仓库',
         'sortBy': 'Sort by' if is_en else '排序方式',
         'issueN': 'Vol.%d' if is_en else '第 %d 期',
         'detail': 'Details' if is_en else '详情',
+        'site': 'Website' if is_en else '官网',
+        'shared': 'shared by' if is_en else '分享',
+        'viewIcon': 'View icon' if is_en else '查看图标',
+        'viewOrigin': 'View original image' if is_en else '查看原图',
         'noIssue': '—' if is_en else '未收录',
         'toTop': 'Back to top' if is_en else '返回顶部',
+        'tabAll': 'All repos' if is_en else '所有仓库',
+        'tabDaily': 'Daily' if is_en else '日榜',
+        'tabWeekly': 'Weekly' if is_en else '周榜',
+        'tabMonthly': 'Monthly' if is_en else '月榜',
+        'trending': 'GitHub Trending' if is_en else 'GitHub 全网趋势',
+        'starsToday': 'stars today' if is_en else '今日新增',
+        'starsWeek': 'stars this week' if is_en else '本周新增',
+        'starsMonth': 'stars this month' if is_en else '本月新增',
+        'updatedAt': 'Updated' if is_en else '更新于',
+        'noTrending': 'Trending data unavailable yet. It will appear after the first scheduled fetch.' if is_en else '趋势数据暂未抓取，将在首次定时抓取后显示。',
     }
     # 图标用 sprite 复用：458 张卡片各内联一份 svg 会让页面膨胀到 1MB
     sprite = ('<svg width="0" height="0" style="position:absolute" aria-hidden="true">'
@@ -1414,6 +1537,12 @@ def build_stars_page(lang='zh'):
               '<circle cx="8" cy="8" r="2"/></g></symbol></svg>')
     star_icon = '<svg class="si"><use href="#i-star"/></svg>'
     fork_icon = '<svg class="si"><use href="#i-fork"/></svg>'
+    fav_icon = ('<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" '
+                'stroke-linejoin="round"><path d="M8 2l1.9 3.9 4.3.6-3.1 3 .8 4.3L8 11.7l-3.9 2.1.8-4.3-3.1-3 4.3-.6z"/></svg>')
+    fav_icon_on = ('<svg viewBox="0 0 16 16" fill="currentColor">'
+                   '<path d="M8 1.3l2 4.1 4.5.7-3.2 3.2.8 4.5L8 11.6 3.9 13.8l.8-4.5L1.5 6.1 6 5.4z"/></svg>')
+    star_label = 'Unsave' if is_en else '取消收藏'
+    save_label = 'Save' if is_en else '收藏'
     home_icon = ('<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" '
                  'stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round">'
                  '<path d="M3.4 8.5 10 3.1l6.6 5.4V16a1 1 0 0 1-1 1h-3.7v-4.7H8.1V17H4.4a1 1 0 0 1-1-1z"/></svg>')
@@ -1435,10 +1564,12 @@ def build_stars_page(lang='zh'):
         tag, detail = _split_desc(desc)
         if not detail:
             detail, tag = tag, ''
-        if len(detail) > 120:
-            detail = detail[:120] + '…'
         gh_url = 'https://github.com/' + repo
         seed = c.get('img') or gh_url
+        raw_img = (c.get('img') or '').strip()
+        # 与首页一致：有首图点开看原图，没有则看放大的 identicon
+        view_url = ('/api/icon_raw?url=' + quote(raw_img, safe='')) if raw_img else _icon_src(seed)
+        view_title = T['viewOrigin'] if raw_img else T['viewIcon']
         n = c.get('issue') or 0
         ym = c.get('ym') or ''
         if n:
@@ -1451,22 +1582,30 @@ def build_stars_page(lang='zh'):
                           + html.escape(name, quote=True) + '">' + eye_icon + T['detail'] + '</a>')
         else:
             issue_html = '<span>' + T['noIssue'] + '</span>'
+        if n:
+            meta_owner = ('<span>#' + str(n) + ' · @' + html.escape(owner)
+                          + ' ' + T['shared'] + '</span>')
+        else:
+            meta_owner = '<span class="ow">' + html.escape(owner) + '</span>'
         body.append(
             '<div class="card' + (' top3' if i <= 3 else '') + '" data-k="' + html.escape(repo, quote=True)
             + '" data-s="' + str(r['star']) + '" data-f="' + str(r['fork'])
             + '" data-ym="' + ym + '">'
             + '<span class="rk"></span>'
-            + '<a class="thumb" href="' + html.escape(gh_url, quote=True) + '" target="_blank" rel="noopener">'
+            + '<div class="thumb" data-view="' + html.escape(view_url, quote=True)
+            + '" title="' + html.escape(view_title, quote=True) + '">'
             + '<img src="' + html.escape(_icon_src(seed), quote=True) + '" alt="" loading="lazy" '
-            + 'onload="this.classList.add(\'ok\')"></a>'
+            + 'onload="this.classList.add(\'ok\')"></div>'
             + '<div class="body"><div class="line1">'
             + '<a class="name" href="' + html.escape(gh_url, quote=True) + '" target="_blank" rel="noopener">'
             + html.escape(name) + '</a>'
             + ('<span class="badge">' + html.escape(cat) + '</span>' if cat else '')
             + ('<span class="tagline">' + html.escape(tag) + '</span>' if tag else '')
+            + '<button class="card-fav" data-fav="' + html.escape(repo.lower(), quote=True)
+            + '" title="' + save_label + '">' + fav_icon + '</button>'
             + '</div>'
-            + ('<div class="detail">' + html.escape(detail) + '</div>' if detail else '')
-            + '<div class="meta"><span class="ow">' + html.escape(owner) + '</span>' + issue_html
+            + ('<div class="detail">' + _linkify_md(detail) + '</div>' if detail else '')
+            + '<div class="meta">' + meta_owner + issue_html
             + '<span class="stats"><span class="stat star" title="GitHub Stars">' + star_icon + _fmt_num(r['star']) + '</span>'
             + '<span class="stat fork" title="GitHub Forks">' + fork_icon + _fmt_num(r['fork']) + '</span></span>'
             + '</div></div></div>')
@@ -1474,6 +1613,66 @@ def build_stars_page(lang='zh'):
     opts = ['<option value="">' + T['all'] + '</option>']
     opts += ['<option value="' + m + '">' + m + '</option>' for m in months]
     opts = ''.join(opts)
+
+    # ===== GitHub Trending 日/周/月榜卡片（全网真实榜单，复用 .card 样式）=====
+    # 每个榜单独立容器，tab 切换显隐；growth 为该时间窗口内新增 Star 数
+    trending_html = {}   # since -> html 字符串
+    for since, label_key in (('daily', 'starsToday'), ('weekly', 'starsWeek'), ('monthly', 'starsMonth')):
+        items = (trending.get('boards') or {}).get(since) or []
+        tb = []
+        for i, it in enumerate(items, 1):
+            repo = it.get('repo') or ''
+            owner, _, rname = repo.partition('/')
+            # 若该仓库已被 HelloGitHub 收录，优先用已有中文名/描述/图标；否则用 GitHub 原始数据
+            c = cards.get(repo.lower()) or cards.get(repo) or {}
+            name = (c.get('en_name') if is_en else '') or c.get('name') or it.get('name') or rname or repo
+            desc = (c.get('en_desc') if is_en else '') or c.get('desc') or it.get('desc') or ''
+            cat = (c.get('en_cat') if is_en else '') or c.get('cat') or ''
+            tag, detail = _split_desc(desc)
+            if not detail:
+                detail, tag = tag, ''
+            gh_url = 'https://github.com/' + repo
+            seed = c.get('img') or gh_url
+            raw_img = (c.get('img') or '').strip()
+            view_url = ('/api/icon_raw?url=' + quote(raw_img, safe='')) if raw_img else _icon_src(seed)
+            view_title = T['viewOrigin'] if raw_img else T['viewIcon']
+            growth = it.get('growth') or 0
+            stars = it.get('stars') or 0
+            lang_name = it.get('lang') or ''
+            n = c.get('issue') or 0
+            if n:
+                md_url = '/md?issue=%d&lang=%s' % (n, 'en' if is_en else 'zh')
+                issue_html = ('<a href="' + md_url + '" target="_blank" rel="noopener">'
+                              + (T['issueN'] % n) + '</a>')
+                meta_owner = '<span>#' + str(n) + ' · @' + html.escape(owner) + '</span>'
+            else:
+                issue_html = ''
+                meta_owner = '<span class="ow">' + html.escape(owner) + '</span>'
+            tb.append(
+                '<div class="card' + (' top3' if i <= 3 else '') + '" data-k="' + html.escape(repo, quote=True)
+                + '" data-s="' + str(stars) + '" data-f="0">'
+                + '<span class="rk">' + str(i) + '</span>'
+                + '<div class="thumb" data-view="' + html.escape(view_url, quote=True)
+                + '" title="' + html.escape(view_title, quote=True) + '">'
+                + '<img src="' + html.escape(_icon_src(seed), quote=True) + '" alt="" loading="lazy" '
+                + 'onload="this.classList.add(\'ok\')"></div>'
+                + '<div class="body"><div class="line1">'
+                + '<a class="name" href="' + html.escape(gh_url, quote=True) + '" target="_blank" rel="noopener">'
+                + html.escape(name) + '</a>'
+                + ('<span class="badge">' + html.escape(cat) + '</span>' if cat else '')
+                + ('<span class="badge lang">' + html.escape(lang_name) + '</span>' if lang_name else '')
+                + ('<span class="tagline">' + html.escape(tag) + '</span>' if tag else '')
+                + '<button class="card-fav" data-fav="' + html.escape(repo.lower(), quote=True)
+                + '" title="' + save_label + '">' + fav_icon + '</button>'
+                + '</div>'
+                + ('<div class="detail">' + _linkify_md(detail) + '</div>' if detail else '')
+                + '<div class="meta">' + meta_owner + issue_html
+                + '<span class="stats">'
+                + '<span class="stat grow" title="' + T[label_key] + '">' + star_icon + '+'
+                + _fmt_num(growth) + '</span>'
+                + '<span class="stat star" title="GitHub Stars">' + star_icon + _fmt_num(stars) + '</span></span>'
+                + '</div></div></div>')
+        trending_html[since] = ''.join(tb)
 
     css = """
 :root{--bg:#f4f5f5;--surface:#fff;--border:#e5e6eb;--soft:#f0f1f2;--hover:#f7f8fa;--text:#252933;--muted:#6b707b;--faint:#9aa0ab;--primary:#1e80ff;--primary-soft:rgba(30,128,255,.10);--shadow:0 1px 2px rgba(0,0,0,.03);--shadow-hover:0 8px 24px rgba(30,128,255,.10)}
@@ -1507,9 +1706,33 @@ html.hd .topbar{transform:translateY(-100%)}
 .tbtn.lang{padding:0 13px;font-weight:500}
 /* 工具条 */
 .wrap{max-width:1080px;margin:0 auto;padding:0 16px 34px}
+/* 榜单 tab：与工具条合并为一行，左侧胶囊组 */
+.tabs{display:flex;align-items:center;gap:4px;flex:none}
+.tab{height:30px;padding:0 13px;display:inline-flex;align-items:center;gap:6px;border:1px solid transparent;background:transparent;color:var(--muted);font:600 13px/1 inherit;border-radius:999px;cursor:pointer;transition:background .14s,color .14s,border-color .14s;white-space:nowrap}
+.tab:hover{color:var(--primary);background:var(--primary-soft)}
+.tab.on{background:var(--primary);color:#fff;box-shadow:0 4px 14px rgba(30,128,255,.26)}
+html.dark .tab.on{background:var(--primary);color:#fff}
+.tab .cnt{font-size:11px;font-weight:500;opacity:.7}
+.tab.on .cnt{opacity:.85}
+/* trending 榜单信息：与工具条同一行，靠右 */
+.tr-info{margin-left:auto;color:var(--faint);font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.tr-info b{color:var(--muted);font-weight:600}
+.tr-empty{background:var(--surface);border-radius:12px;text-align:center;color:var(--muted);padding:48px 20px;font-size:13px}
+.view[hidden]{display:none}
+/* 工具条内被 JS 隐藏的控件（覆盖 .seg 等的 display 值） */
+.bar [hidden]{display:none}
+/* 新增 Star 徽章（trending 榜） */
+.meta .stat.grow{color:var(--primary);font-weight:700}
+html.dark .meta .stat.grow{color:#5aa6ff}
+/* 语言徽章 */
+.badge.lang{background:var(--soft);color:var(--muted);font-weight:500}
 /* 吸顶工具条：白色面板，与首页 center-head 一致 */
-.bar{position:sticky;top:62px;transition:top .22s ease;z-index:40;display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+.bar{position:sticky;top:62px;transition:top .22s ease;z-index:40;display:flex;align-items:center;gap:10px;flex-wrap:nowrap;
   background:var(--surface);padding:10px 14px;margin:12px 0 14px;border-radius:12px;box-shadow:var(--shadow)}
+/* 中屏收紧：隐藏“收录时间”文字标签，给右侧统计留位置 */
+@media (max-width:1120px){.sort-btn .lb{display:none}}
+/* 窄屏（手机）才允许换行，宽屏保持单行 */
+@media (max-width:900px){.bar{flex-wrap:wrap}}
 html.hd .bar{top:0}
 .seg{display:inline-flex;gap:8px;flex:none}
 .seg button{height:30px;padding:0 13px;border:1px solid var(--border);background:var(--surface);color:var(--muted);
@@ -1530,6 +1753,18 @@ html.hd .bar{top:0}
 .sort-btn .lb{color:var(--faint);font-size:11.5px}
 .sort-menu{position:absolute;top:calc(100% + 7px);left:0;min-width:212px;padding:5px;background:var(--surface);border:1px solid var(--border);border-radius:11px;box-shadow:0 10px 32px rgba(0,0,0,.14);z-index:60}
 .sort-menu[hidden]{display:none}
+/* 最右侧下拉：向左展开，避免贴边溢出 */
+.sort-menu.r{left:auto;right:0}
+.sort-menu.r::before{left:auto;right:18px}
+.sort-opt svg{width:13px;height:13px;flex:0 0 13px}
+/* 排序：按钮宽度固定（Star/Forks 切换不跳动），菜单与按钮同宽 */
+#sortLabel{display:inline-block;min-width:38px;text-align:left}
+#sortMenu{width:100%;min-width:0}
+/* 排序按钮左侧图标随当前排序切换：Star ↔ Forks */
+#sortIco{display:inline-flex;align-items:center;flex:0 0 12px}
+#sortIco .icof{display:none}
+#sortBtn.fork .icos{display:none}
+#sortBtn.fork .icof{display:inline-flex}
 .sort-menu::before{content:"";position:absolute;top:-5px;left:18px;width:9px;height:9px;background:var(--surface);border-left:1px solid var(--border);border-top:1px solid var(--border);transform:rotate(45deg)}
 .sort-opt{display:flex;align-items:center;gap:9px;height:32px;padding:0 9px;border-radius:7px;color:var(--text);font-size:12.5px;cursor:pointer;white-space:nowrap}
 .sort-opt:hover{background:var(--primary-soft)}
@@ -1543,7 +1778,7 @@ html.hd .bar{top:0}
 .range-custom select:focus{border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-soft)}
 .bar input{flex:1;min-width:170px;height:32px;padding:0 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font-size:13px;outline:none}
 .bar input:focus{border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-soft)}
-.result{color:var(--muted);font-size:12px;margin-left:auto;white-space:nowrap;font-variant-numeric:tabular-nums}
+.result{color:var(--muted);font-size:12px;margin-left:auto;white-space:nowrap;font-variant-numeric:tabular-nums;min-width:0;overflow:hidden;text-overflow:ellipsis}
 /* 卡片：与首页一致 */
 .cards{display:flex;flex-direction:column;gap:12px}
 .card{position:relative;background:var(--surface);padding:16px 18px;display:flex;gap:14px;cursor:pointer;transition:all .18s;box-shadow:var(--shadow);border-radius:12px}
@@ -1561,12 +1796,22 @@ html.hd .bar{top:0}
 .name:hover{color:var(--primary)}
 .badge{font-size:11px;padding:2px 8px;border-radius:5px;background:var(--primary-soft);color:var(--primary);white-space:nowrap;font-weight:500;flex-shrink:0}
 .tagline{color:var(--text);font-size:14px;font-weight:600;line-height:1.5;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card-fav{margin-left:auto;width:24px;height:24px;border:1px solid var(--border);border-radius:6px;background:transparent;color:var(--faint);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex:0 0 24px;padding:0}
+.card-fav svg{width:13px;height:13px}
+.card-fav:hover{color:#c9922f}
+.card-fav.on{color:#c9922f;border-color:#e8c987;background:transparent}
+html.dark .card-fav.on{color:#e0b45c;border-color:#c9922f}
 .detail{color:var(--muted);font-size:13px;line-height:1.6;margin-top:5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.detail a{color:var(--primary);text-decoration:none}
+.detail a:hover{text-decoration:underline}
 .meta{color:var(--faint);font-size:11.5px;margin-top:9px;display:flex;gap:12px;flex-wrap:wrap;align-items:center}
 .meta a{color:inherit;text-decoration:none;white-space:nowrap}
 .meta a:hover{color:var(--primary);text-decoration:underline}
 .meta a.meta-detail{display:inline-flex;align-items:center;gap:2px;color:var(--muted);opacity:.8}
 .meta a.meta-detail:hover{color:var(--primary);opacity:1;text-decoration:underline}
+.meta a.meta-site{display:inline-flex;align-items:center;gap:2px;color:var(--muted);opacity:.8}
+.meta a.meta-site:hover{color:var(--primary);opacity:1;text-decoration:underline}
+.meta a.meta-site svg{width:12px;height:12px}
 .meta .ow{color:var(--faint)}
 .meta .stats{display:inline-flex;align-items:center;gap:12px;margin-left:auto;flex:0 0 auto;line-height:1}
 .meta .stat{display:inline-flex;align-items:center;gap:3px;color:var(--muted);font-variant-numeric:tabular-nums;line-height:1}
@@ -1583,6 +1828,15 @@ html.dark .meta .stat.star{color:#e0b45c}
 .to-top svg{width:19px;height:19px}
 .empty{background:var(--surface);border-radius:12px;text-align:center;color:var(--muted);padding:64px 20px;font-size:13px}
 .empty[hidden]{display:none}
+/* 图标/原图查看：与首页一致 */
+.imgview{position:fixed;inset:0;z-index:999;background:rgba(10,14,22,.82);display:flex;align-items:center;justify-content:center;backdrop-filter:blur(4px)}
+.imgview.hide{display:none}
+.imgview img{max-width:min(92vw,1100px);max-height:88vh;object-fit:contain;border-radius:12px;box-shadow:0 12px 48px rgba(0,0,0,.45);opacity:0;transition:opacity .25s ease;cursor:zoom-out}
+.imgview img.ok{opacity:1}
+.imgview.loading::before{content:'';position:absolute;width:36px;height:36px;border:3px solid rgba(255,255,255,.25);border-top-color:#fff;border-radius:50%;animation:imgview-spin .8s linear infinite}
+@keyframes imgview-spin{to{transform:rotate(360deg)}}
+.imgview-close{position:fixed;top:18px;right:22px;width:40px;height:40px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.12);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:background .15s}
+.imgview-close:hover{background:rgba(255,255,255,.25)}
 @media(max-width:720px){
   .topsearch{width:100%}
   .logo-text{display:none}
@@ -1617,6 +1871,9 @@ html.dark .meta .stat.star{color:#e0b45c}
       seg=document.getElementById('seg'),
       btn=document.getElementById('rangeBtn'),
       menu=document.getElementById('rangeMenu'),
+      sortBtn=document.getElementById('sortBtn'),
+      sortMenu=document.getElementById('sortMenu'),
+      sortLabel=document.getElementById('sortLabel'),
       lb=document.getElementById('rangeLabel'),
       from=document.getElementById('rFrom'),
       to=document.getElementById('rTo'),
@@ -1625,13 +1882,30 @@ html.dark .meta .stat.star{color:#e0b45c}
       empty=document.getElementById('empty'),
       cards=[].slice.call(list.querySelectorAll('.card')),
       TOTAL=__TOTAL__, LATEST=__LATEST__, SPAN=__SPAN__, RESULT=__RESULT__,
-      key='star', preset='all', lo='', hi='', STORE='hg-stars-view';
+      key='star', preset='all', lo='', hi='', STORE='hg-stars-view',
+      SITE_LABEL=__T_SITE__;
 
   function saveView(){
     try{localStorage.setItem(STORE,JSON.stringify({
       key:key, preset:preset, lo:from?from.value:'', hi:to?to.value:'', q:q?q.value:''
     }))}catch(e){}
   }
+
+  /* 「收录时间」数值定宽：按所有预设里最长的一条撑开，切换预设时按钮长度不跳动 */
+  (function(){
+    if(!lb)return;
+    var LABELS=[__T_ALL__,__T_M3__,__T_Y1__,__T_Y3__,__T_CUSTOM__];
+    var probe=document.createElement('span');
+    probe.style.cssText='position:absolute;left:-9999px;top:0;visibility:hidden;white-space:nowrap;font:inherit';
+    lb.parentNode.appendChild(probe);
+    var w=0;
+    for(var i=0;i<LABELS.length;i++){
+      probe.textContent=LABELS[i];
+      if(probe.offsetWidth>w)w=probe.offsetWidth;
+    }
+    probe.parentNode.removeChild(probe);
+    if(w){lb.style.display='inline-block';lb.style.width=(w+1)+'px';lb.style.textAlign='left'}
+  })();
 
   function ymIdx(s){var p=(s||'').split('.');return (+p[0])*12+(+p[1]-1)}
   function idxYm(i){var y=Math.floor(i/12),m=i%12+1;return y+'.'+(m<10?'0':'')+m}
@@ -1690,12 +1964,30 @@ html.dark .meta .stat.star{color:#e0b45c}
       if(s)s.addEventListener('change',function(){setPreset('custom');openMenu(false)});
     });
   }
-  if(seg)seg.addEventListener('click',function(e){
-    var b2=e.target.closest('button[data-key]');if(!b2)return;
-    key=b2.getAttribute('data-key');
-    [].forEach.call(seg.querySelectorAll('button'),function(x){x.classList.toggle('on',x===b2)});
-    apply();saveView();
-  });
+  /* 排序下拉：Star（默认）/ Forks */
+  function setSort(k,fire){
+    key=(k==='fork')?'fork':'star';
+    if(sortLabel)sortLabel.textContent=(key==='fork'?'Forks':'Star');
+    if(sortBtn)sortBtn.classList.toggle('fork',key==='fork');
+    if(sortMenu)[].forEach.call(sortMenu.querySelectorAll('.sort-opt'),function(o){
+      o.classList.toggle('on',o.getAttribute('data-key')===key)});
+    if(fire){apply();saveView()}
+  }
+  function openSort(on){
+    if(!sortMenu)return;
+    sortMenu.hidden=!on;
+    if(sortBtn)sortBtn.setAttribute('aria-expanded',on?'true':'false');
+  }
+  if(sortBtn){
+    sortBtn.onclick=function(e){e.stopPropagation();openSort(sortMenu.hidden)};
+    sortMenu.addEventListener('click',function(e){
+      var o=e.target.closest('.sort-opt');
+      if(o){setSort(o.getAttribute('data-key'),true);openSort(false)}
+      e.stopPropagation();
+    });
+    document.addEventListener('click',function(e){if(!sortMenu.hidden&&!sortMenu.contains(e.target))openSort(false)});
+    document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!sortMenu.hidden)openSort(false)});
+  }
   /* 搜索框（顶部栏）：清除按钮 / `/` 聚焦 / 结果计数 */
   var clearQ=document.getElementById('clearQ'), sbox=q&&q.parentNode;
   function syncClear(){
@@ -1739,20 +2031,65 @@ html.dark .meta .stat.star{color:#e0b45c}
       if(hid&&menu&&!menu.hidden)openMenu(false);
     }
   },{passive:true});
-  /* 点卡片空白处 → 打开 GitHub 仓库 */
-  list.addEventListener('click',function(e){
-    if(e.target.closest('a'))return;
-    var c=e.target.closest('.card');
-    if(c&&c.dataset.k)window.open('https://github.com/'+c.dataset.k,'_blank','noopener');
-  });
+  /* ---------- 本地收藏：与首页共用 localStorage hg_favs ---------- */
+  /* 收藏数据直接复用顶栏收藏组件的那一份，保证两处永远同步 */
+  var FAV_KEY='hg_favs', FAVS=(window.FavWidget&&FavWidget.all)?FavWidget.all():{};
+  if(!window.FavWidget){try{FAVS=JSON.parse(localStorage.getItem(FAV_KEY)||'{}')||{}}catch(e){FAVS={}}}
+  function saveFavs(){
+    try{localStorage.setItem(FAV_KEY,JSON.stringify(FAVS))}catch(e){}
+    if(window.FavWidget)FavWidget.refresh();
+  }
+  var FAV_ICO_OFF='__FAV_OFF__', FAV_ICO_ON='__FAV_ON__';
+  function fnum(n){
+    n=+n||0;
+    return n>=1e6?(n/1e6).toFixed(1).replace(/\.0$/,'')+'m':n>=1000?(n/1000).toFixed(1).replace(/\.0$/,'')+'k':String(n);
+  }
+  function syncFavBtns(){
+    [].forEach.call(document.querySelectorAll('.cards .card-fav'),function(b){
+      var on=!!FAVS[b.dataset.fav];
+      b.classList.toggle('on',on);
+      b.title=on?'__UNSAVE__':'__SAVE__';
+      b.innerHTML=on?FAV_ICO_ON:FAV_ICO_OFF;
+    });
+  }
+  syncFavBtns();
+  /* 顶栏收藏面板里增删后，同步刷新卡片上的星标 */
+  if(window.FavWidget)FavWidget.onChange(function(){syncFavBtns()});
+  /* 官网：与首页共用 data/sites.js，按仓库名匹配后插在 Star 左侧 */
+  (function(){
+    var sites=window.HG_SITES||{};
+    [].forEach.call(document.querySelectorAll('.cards .card'),function(c){
+      var u=(sites[(c.dataset.k||'').toLowerCase()]||'').toString().trim();
+      if(!u)return;
+      var a=document.createElement('a');
+      a.className='meta-site';a.href=u;a.target='_blank';a.rel='noopener';
+      a.title=SITE_LABEL+' · '+u;
+      a.innerHTML='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">'
+        +'<circle cx="8" cy="8" r="5.6"/><path d="M2.6 8h10.8M8 2.4c1.6 1.7 2.4 3.6 2.4 5.6S9.6 12.3 8 13.6C6.4 11.9 5.6 10 5.6 8S6.4 4.1 8 2.4z"/></svg>'+SITE_LABEL;
+      var stats=c.querySelector('.meta .stats');
+      if(stats)stats.parentNode.insertBefore(a,stats);
+    });
+  })();
+  /* 图标 / 原图查看弹层：与首页一致 */
+  var imgview=document.getElementById('imgview'), imgviewImg=document.getElementById('imgviewImg');
+  function openRawImage(u){
+    imgview.classList.remove('hide');imgview.classList.add('loading');
+    imgviewImg.classList.remove('ok');imgviewImg.removeAttribute('src');
+    imgviewImg.onload=function(){imgviewImg.classList.add('ok');imgview.classList.remove('loading')};
+    imgviewImg.onerror=function(){closeRawImage()};
+    imgviewImg.src=u;
+  }
+  function closeRawImage(){
+    imgview.classList.add('hide');imgview.classList.remove('loading');imgviewImg.removeAttribute('src');
+  }
+  imgview.addEventListener('click',closeRawImage);
+  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!imgview.classList.contains('hide'))closeRawImage()});
+  /* 卡片点击/收藏/图标查看统一在末尾的通用绑定中处理（覆盖所有仓库与 trending 卡片） */
   /* 恢复本地保存的筛选条件：排序 / 时间预设 / 自定义区间 / 搜索词 */
   var saved=null;
   try{saved=JSON.parse(localStorage.getItem(STORE)||'null')}catch(e){}
   if(saved&&typeof saved==='object'){
-    if((saved.key==='star'||saved.key==='fork')&&seg){
-      key=saved.key;
-      [].forEach.call(seg.querySelectorAll('button'),function(x){x.classList.toggle('on',x.getAttribute('data-key')===key)});
-    }
+    if(saved.key==='star'||saved.key==='fork')setSort(saved.key,false);
     if(typeof saved.q==='string'&&q)q.value=saved.q.slice(0,120);
     if(/^\\d{4}\\.\\d{2}$/.test(saved.lo||'')&&from)from.value=saved.lo;
     if(/^\\d{4}\\.\\d{2}$/.test(saved.hi||'')&&to)to.value=saved.hi;
@@ -1763,17 +2100,95 @@ html.dark .meta .stat.star{color:#e0b45c}
     setPreset(LATEST ? 'm3' : 'all');   /* 默认最近 3 个月；无月份数据时退回不限 */
   }
   syncClear();
+  /* ---------- 榜单 tab 切换：所有仓库 / 日榜 / 周榜 / 月榜 ---------- */
+  var tabsWrap=document.getElementById('tabs');
+  var TR_INFO=__TR_INFO__;
+  var barRes=document.getElementById('result'),barTr=document.getElementById('trInfo'),
+      barRng=document.getElementById('dsel'),barSeg=document.getElementById('seg');
+  function switchTab(name){
+    if(!tabsWrap)return;
+    var isAll=(name==='all');
+    [].forEach.call(tabsWrap.querySelectorAll('.tab'),function(t){t.classList.toggle('on',t.getAttribute('data-tab')===name)});
+    ['all','daily','weekly','monthly'].forEach(function(v){
+      var el=document.getElementById('view-'+v);
+      if(el)el.hidden=(v!==name);
+    });
+    /* 右侧：所有仓库=筛选统计 + 收录时间 + 排序；trending=榜单名 + 抓取时间 */
+    if(barRes)barRes.hidden=!isAll;
+    if(barRng)barRng.hidden=!isAll;
+    if(barSeg)barSeg.hidden=!isAll;
+    if(barTr){barTr.hidden=isAll;if(!isAll)barTr.innerHTML=TR_INFO[name]||''}
+    try{localStorage.setItem('hg-stars-tab',name)}catch(e){}
+  }
+  if(tabsWrap){
+    tabsWrap.addEventListener('click',function(e){
+      var t=e.target.closest('.tab');if(!t)return;
+      switchTab(t.getAttribute('data-tab'));
+      /* 切换榜单后回到顶部，避免停留在上一个榜单的滚动位置 */
+      try{window.scrollTo(0,0)}catch(err){}
+    });
+  }
+  /* 恢复上次的 tab（默认 all）；支持 ?tab=daily|weekly|monthly 深链 */
+  var savedTab='all';
+  try{
+    var qsTab=(location.search.match(/[?&]tab=(all|daily|weekly|monthly)/)||[])[1];
+    savedTab=qsTab||localStorage.getItem('hg-stars-tab')||'all';
+  }catch(e){}
+  if(['all','daily','weekly','monthly'].indexOf(savedTab)<0)savedTab='all';
+  switchTab(savedTab);
+  /* 收藏/点击/图标查看/官网：同时作用于所有仓库与 trending 卡片 */
+  [].forEach.call(document.querySelectorAll('.cards'),function(container){
+    container.addEventListener('click',function(e){
+      var fav=e.target.closest('.card-fav');
+      if(fav){
+        e.preventDefault();e.stopPropagation();
+        var k=fav.dataset.fav;
+        var card=fav.closest('.card');
+        if(FAVS[k])delete FAVS[k];
+        else FAVS[k]={
+          url:'https://github.com/'+card.dataset.k,
+          name:(card.querySelector('.name')||{}).textContent||k,
+          cat:(card.querySelector('.badge')||{}).textContent||'',
+          issue:0,
+          img:(card.querySelector('img')||{}).getAttribute('src')||'',
+          desc:[(card.querySelector('.tagline')||{}).textContent,(card.querySelector('.detail')||{}).textContent].filter(Boolean).join(' '),
+          stars:card.dataset.s?fnum(card.dataset.s):'',
+          t:Date.now()
+        };
+        saveFavs();syncFavBtns();
+        return;
+      }
+      var tv=e.target.closest('.thumb[data-view]');
+      if(tv){e.preventDefault();e.stopPropagation();openRawImage(tv.getAttribute('data-view'));return}
+      if(e.target.closest('a'))return;
+      var c=e.target.closest('.card');
+      if(c&&c.dataset.k)window.open('https://github.com/'+c.dataset.k,'_blank','noopener');
+    });
+  });
 })();
 """
+    # 右侧 trending 信息文案（每个榜单一条，含抓取时间）
+    _tr_upd = html.escape(trending.get('updatedAt') or '—')
+    tr_info = {}
+    for _k, _lb in (('daily', T['tabDaily']), ('weekly', T['tabWeekly']), ('monthly', T['tabMonthly'])):
+        tr_info[_k] = ('<b>' + T['trending'] + ' · ' + _lb + '</b> · '
+                       + T['updatedAt'] + ' ' + _tr_upd)
+
     js = (js.replace('__TOTAL__', str(total))
             .replace('__LATEST__', json.dumps(latest))
             .replace('__SPAN__', json.dumps(span, ensure_ascii=False))
             .replace('__RESULT__', json.dumps(T['result'], ensure_ascii=False))
+            .replace('__TR_INFO__', json.dumps(tr_info, ensure_ascii=False))
             .replace('__T_ALL__', json.dumps(T['all'], ensure_ascii=False))
             .replace('__T_M3__', json.dumps(T['m3'], ensure_ascii=False))
             .replace('__T_Y1__', json.dumps(T['y1'], ensure_ascii=False))
             .replace('__T_Y3__', json.dumps(T['y3'], ensure_ascii=False))
-            .replace('__T_CUSTOM__', json.dumps(T['custom'], ensure_ascii=False)))
+            .replace('__T_CUSTOM__', json.dumps(T['custom'], ensure_ascii=False))
+            .replace('__T_SITE__', json.dumps(T['site'], ensure_ascii=False))
+            .replace('__FAV_OFF__', fav_icon)
+            .replace('__FAV_ON__', fav_icon_on)
+            .replace('__SAVE__', save_label)
+            .replace('__UNSAVE__', star_label))
 
     favicon = ("<link rel=\"icon\" type=\"image/svg+xml\" href=\"data:image/svg+xml,"
                "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'>"
@@ -1787,7 +2202,11 @@ html.dark .meta .stat.star{color:#e0b45c}
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
             + PREFS_BOOT_JS + favicon +
             '<title>' + T['title'] + ' · HelloGitHub</title>'
-            '<style>' + css + '</style></head><body>'
+            '<style>' + css + '</style>'
+            # 顶栏收藏按钮：三页共用的同一个组件
+            '<link rel="stylesheet" href="/assets/fav-widget.css?v=20261130b">'
+            '<script src="/assets/fav-widget.js?v=20261130b"></script>'
+            '</head><body>'
             '<header class="topbar"><div class="topbar-inner">'
             '<a class="logo" href="/"><span class="logo-mark">H</span>'
             '<span class="logo-text"><h1>HelloGitHub</h1><span>' + T['logoSub'] + '</span></span></a>'
@@ -1799,15 +2218,28 @@ html.dark .meta .stat.star{color:#e0b45c}
             '<span class="kbd">/</span></div>'
             '<div class="topactions">'
             '<a class="home-btn" href="/" title="' + T['home'] + '" aria-label="' + T['home'] + '">' + home_icon + '</a>'
-            '<button class="tbtn" id="themeBtn" title="' + T['theme'] + '" aria-label="' + T['theme'] + '"></button>'
+            + fav_wrap_html(T['fav'], T['favSearch']) +
+            '<button class="tbtn" id="themeBtn" title="' + T['theme'] + '" aria-label="' + T['theme'] + '">'
+            '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="3.2"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2M3.2 3.2l1.4 1.4M11.4 11.4l1.4 1.4M12.8 3.2l-1.4 1.4M4.6 11.4l-1.4 1.4"/></svg></button>'
             '<a class="tbtn lang" href="/stars?lang=' + ('zh' if is_en else 'en') + '" onclick="try{localStorage.setItem(\'hg-lang\',\'' + ('zh' if is_en else 'en') + '\');document.cookie=\'hg-lang=' + ('zh' if is_en else 'en') + '; Path=/; Max-Age=31536000; SameSite=Lax\'}catch(e){}" title="' + T['lang'] + '">' + T['langShort'] + '</a>'
             '</div></div></header>'
             '<div class="wrap">' + sprite +
-            '<div class="bar">'
-            '<div class="seg" id="seg">'
-            '<button type="button" data-key="star" class="on">' + star_icon + 'Star</button>'
-            '<button type="button" data-key="fork">' + fork_icon + 'Forks</button></div>'
-            '<div class="dsel"><button type="button" class="sort-btn" id="rangeBtn" aria-haspopup="true" aria-expanded="false"' 
+            # 顶部单行：左侧榜单 tab，右侧信息 + 收录时间 + 排序
+            '<div class="bar" id="bar">'
+            '<nav class="tabs" id="tabs">'
+            '<button type="button" class="tab on" data-tab="all">' + T['tabAll']
+            + '<span class="cnt">' + str(total) + '</span></button>'
+            '<button type="button" class="tab" data-tab="daily">' + T['tabDaily']
+            + '<span class="cnt">' + str(len(trending.get('boards', {}).get('daily', []))) + '</span></button>'
+            '<button type="button" class="tab" data-tab="weekly">' + T['tabWeekly']
+            + '<span class="cnt">' + str(len(trending.get('boards', {}).get('weekly', []))) + '</span></button>'
+            '<button type="button" class="tab" data-tab="monthly">' + T['tabMonthly']
+            + '<span class="cnt">' + str(len(trending.get('boards', {}).get('monthly', []))) + '</span></button>'
+            '</nav>'
+            # 右侧信息：所有仓库用筛选统计，trending 用抓取时间（JS 切换）
+            '<div class="result" id="result">' + T['result'].replace('{t}', str(total)).replace('{span}', span).replace('{n}', str(default_n)) + '</div>'
+            '<span class="tr-info" id="trInfo" hidden></span>'
+            '<div class="dsel" id="dsel"><button type="button" class="sort-btn" id="rangeBtn" aria-haspopup="true" aria-expanded="false"' 
             ' title="' + T['added'] + '">' + cal_icon + '<span class="lb">' + T['added'] + '</span>'
             '<span id="rangeLabel">' + T['m3'] + '</span>' + caret_icon + '</button>'
             '<div class="sort-menu" id="rangeMenu" hidden>'
@@ -1822,14 +2254,41 @@ html.dark .meta .stat.star{color:#e0b45c}
             '<span class="sep">—</span>'
             '<select id="rTo" aria-label="' + T['custom'] + '">' + opts + '</select></div></div>'
             '</div></div>'
-            '<div class="result" id="result">' + T['result'].replace('{t}', str(total)).replace('{span}', span).replace('{n}', str(default_n)) + '</div>'
+            # 最右侧：排序下拉（默认 Star），仅“所有仓库”时显示
+            '<div class="dsel" id="seg">'
+            '<button type="button" class="sort-btn" id="sortBtn" aria-haspopup="true" aria-expanded="false" title="' + T['sort'] + '">'
+            + '<span id="sortIco"><span class="icos">' + star_icon + '</span><span class="icof">' + fork_icon + '</span></span>'
+            '<span class="lb">' + T['sort'] + '</span>'
+            '<span id="sortLabel">Star</span>' + caret_icon + '</button>'
+            '<div class="sort-menu r" id="sortMenu" hidden>'
+            '<div class="sort-opt on" data-key="star">' + star_icon + 'Star</div>'
+            '<div class="sort-opt" data-key="fork">' + fork_icon + 'Forks</div>'
+            '</div></div>'
             '</div>'
+            # 所有仓库视图：列表
+            '<div class="view" id="view-all">'
             '<div class="cards" id="list">' + ''.join(body) + '</div>'
             '<div class="empty" id="empty" hidden>' + T['empty'] + '</div>'
+            '</div>'
+            # 日榜 / 周榜 / 月榜视图（GitHub 全网 Trending）
+            '<div class="view" id="view-daily" hidden>'
+            + (('<div class="cards">' + trending_html['daily'] + '</div>') if trending_html['daily'] else ('<div class="tr-empty">' + T['noTrending'] + '</div>'))
+            + '</div>'
+            '<div class="view" id="view-weekly" hidden>'
+            + (('<div class="cards">' + trending_html['weekly'] + '</div>') if trending_html['weekly'] else ('<div class="tr-empty">' + T['noTrending'] + '</div>'))
+            + '</div>'
+            '<div class="view" id="view-monthly" hidden>'
+            + (('<div class="cards">' + trending_html['monthly'] + '</div>') if trending_html['monthly'] else ('<div class="tr-empty">' + T['noTrending'] + '</div>'))
+            + '</div>'
             '</div>'
             '<button class="to-top" id="toTop" type="button" title="' + T['toTop'] + '" aria-label="' + T['toTop'] + '">'
             '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3.5M3.8 7.7L8 3.5l4.2 4.2"/></svg>'
             '</button>'
+            '<div class="imgview hide" id="imgview" title="' + T['viewOrigin'] + '">'
+            '<button class="imgview-close" aria-label="' + T['viewOrigin'] + '">'
+            '<svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg>'
+            '</button><img id="imgviewImg" alt=""></div>'
+            '<script src="/data/sites.js" onerror="window.HG_SITES=window.HG_SITES||{}"></script>'
             '<script>' + js + '</script></body></html>')
 
 
@@ -1844,6 +2303,8 @@ def build_md_page(issue, lang, base, raw):
     T = {
         'site': 'Open Source' if is_en else '开源项目',
         'home': 'Website' if is_en else '官网首页',
+        'fav': 'My favorites' if is_en else '我的收藏',
+        'favSearch': 'Search favorites' if is_en else '搜索收藏',
         'theme': 'Toggle theme' if is_en else '切换主题',
         'lang': 'Switch language' if is_en else '切换语言',
         'toc': 'Contents' if is_en else '目录',
@@ -2051,13 +2512,18 @@ html.hd .side{top:22px}
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
             + PREFS_BOOT_JS + favicon +
             '<title>' + html.escape(title) + '</title>'
-            '<style>' + css + '</style></head><body>'
+            '<style>' + css + '</style>'
+            # 顶栏收藏按钮：三页共用的同一个组件
+            '<link rel="stylesheet" href="/assets/fav-widget.css?v=20261130b">'
+            '<script src="/assets/fav-widget.js?v=20261130b"></script>'
+            '</head><body>'
             '<header class="topbar"><div class="topbar-inner">'
             '<a class="logo" href="/"><span class="logo-mark">H</span>'
             '<span class="logo-text"><h1>HelloGitHub</h1><span>' + T['site'] + ' · ' + ('Vol.%d' % int(issue) if is_en else '%d 期' % int(issue)) + '</span></span></a>'
             '<div class="doc-title"><b>' + html.escape(title) + '</b><span>' + html.escape(name) + ' · ' + ('%.1f KB' % (byte_size / 1024.0)) + '</span></div>'
             '<div class="topactions">'
             '<a class="home-btn" href="/" title="' + T['home'] + '">' + home_icon + '</a>'
+            + fav_wrap_html(T['fav'], T['favSearch']) +
             '<button class="tbtn icon-only" id="themeBtn" onclick="toggleTheme()" title="' + T['theme'] + '">' + theme_icon + '</button>'
             '<a class="tbtn lang-btn" href="' + other_url + '" onclick="try{localStorage.setItem(\'hg-lang\',\'' + other_lang + '\');document.cookie=\'hg-lang=' + other_lang + '; Path=/; Max-Age=31536000; SameSite=Lax\'}catch(e){}" title="' + T['lang'] + '">' + other_label + '</a>'
             '</div></div></header>'
@@ -2087,8 +2553,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header('Content-Type', content_type)
         self.send_header('Content-Length', str(len(body)))
-        self.send_header('Cache-Control', 'no-cache')
-        for k, v in (extra or {}).items():
+        extra = dict(extra or {})
+        # 只发一个 Cache-Control：extra 里带了就不再叠加默认的 no-cache
+        if not any(k.lower() == 'cache-control' for k in extra):
+            self.send_header('Cache-Control', 'no-cache')
+        for k, v in extra.items():
             self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
@@ -2145,6 +2614,23 @@ class Handler(BaseHTTPRequestHandler):
                 self._file(fp, 'application/javascript; charset=utf-8')
             else:
                 self._send(200, 'window.HG_SITES={};', 'application/javascript; charset=utf-8')
+        elif path.startswith('/assets/'):
+            """三页共用的前端组件（顶栏收藏按钮等）。"""
+            ASSET_MIME = {'.css': 'text/css; charset=utf-8',
+                          '.js': 'application/javascript; charset=utf-8',
+                          '.svg': 'image/svg+xml', '.png': 'image/png',
+                          '.webp': 'image/webp', '.ico': 'image/x-icon'}
+            rel = path[len('/assets/'):]
+            fp = os.path.normpath(os.path.join(ROOT, 'assets', rel))
+            if not fp.startswith(os.path.join(ROOT, 'assets') + os.sep):
+                self._send(403, 'Forbidden', 'text/plain; charset=utf-8')
+                return
+            mime = ASSET_MIME.get(os.path.splitext(fp)[1].lower())
+            if not mime or not os.path.exists(fp):
+                self._send(404, 'Not Found', 'text/plain; charset=utf-8')
+                return
+            # 组件与页面必须同版本：JS 被强缓存时会把新 HTML 的预渲染骨架再插一份
+            self._file(fp, mime, cache='no-cache')
         elif path == '/data/manifest.json':
             self._file(MANIFEST, 'application/json; charset=utf-8')
         elif path == '/api/icon':
@@ -2249,6 +2735,7 @@ class Handler(BaseHTTPRequestHandler):
             st['authMode'] = 'password'
             st['stats'] = dict(_stats_state)
             st['sites'] = dict(_sites_state)
+            st['trending'] = dict(_trending_state)
             st['insights'] = content_insights()
             # 从 stats.log 末尾解析抓取进度，让界面显示真实进度而非只显示"运行中"
             try:
@@ -2309,7 +2796,7 @@ class Handler(BaseHTTPRequestHandler):
                 focus = {'kind': '', 'issues': [], 'phase': '', 'done': 0, 'total': 0}
             st['focus'] = focus
             st['sched'] = {'nextMd': _sched_state['nextMd'], 'nextStats': _sched_state['nextStats'],
-                           'nextSites': _sched_state['nextSites']}
+                           'nextSites': _sched_state['nextSites'], 'nextTrending': _sched_state['nextTrending']}
             self._send(200, json.dumps(st, ensure_ascii=False), 'application/json; charset=utf-8')
         elif path == '/admin/api/issues':
             if not is_admin(self):
@@ -2350,7 +2837,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             name = (parse_qs(u.query).get('name') or ['sync'])[0]
             n = min(1000, max(1, int((parse_qs(u.query).get('n') or ['200'])[0] or 200)))
-            fp = {'sync': SYNC_LOG, 'stats': STATS_LOG, 'sites': SITES_LOG}.get(name, SYNC_LOG)
+            fp = {'sync': SYNC_LOG, 'stats': STATS_LOG, 'sites': SITES_LOG, 'trending': TRENDING_LOG}.get(name, SYNC_LOG)
             lines = []
             if os.path.exists(fp):
                 try:
@@ -2410,15 +2897,26 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(401, json.dumps({'ok': False, 'msg': '未登录'}), 'application/json; charset=utf-8')
                 return
             cfg = load_admin_cfg()
-            for k in ('mdEnabled', 'statsEnabled', 'sitesEnabled'):
+            for k in ('mdEnabled', 'statsEnabled', 'sitesEnabled', 'trendingEnabled'):
                 if k in body:
                     cfg[k] = bool(body[k])
-            for k in ('mdCron', 'statsCron', 'sitesCron'):
-                if k in body:
-                    expr = str(body[k]).strip()
-                    parts = expr.split()
-                    if len(parts) == 5 and cron_next(expr, time.time()):
-                        cfg[k] = expr
+            bad = []
+            for k in ('mdCron', 'statsCron', 'sitesCron', 'trendingCron'):
+                if k not in body:
+                    continue
+                expr = ' '.join(str(body[k]).split())
+                if not cron_syntax_ok(expr):
+                    bad.append('%s 需为 5 段（分 时 日 月 周）且取值合法' % k)
+                elif not cron_next(expr, time.time()):
+                    bad.append('%s 在未来一年内不会触发' % k)
+                else:
+                    cfg[k] = expr
+            if bad:
+                # 明确拒绝，避免前端以为保存成功、重启后又变回默认值
+                self._send(400, json.dumps({'ok': False, 'msg': '；'.join(bad),
+                                            'config': load_admin_cfg()}, ensure_ascii=False),
+                           'application/json; charset=utf-8')
+                return
             save_admin_cfg(cfg)
             log('管理界面更新调度配置: %s' % json.dumps(cfg, ensure_ascii=False))
             self._send(200, json.dumps({'ok': True, 'config': cfg}, ensure_ascii=False),
@@ -2428,7 +2926,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(401, json.dumps({'ok': False, 'msg': '未登录'}), 'application/json; charset=utf-8')
                 return
             kind = str(body.get('kind') or '')
-            if kind not in ('sync', 'stats', 'sites'):
+            if kind not in ('sync', 'stats', 'sites', 'trending'):
                 self._send(400, json.dumps({'ok': False, 'msg': '未知任务类型'}),
                            'application/json; charset=utf-8')
                 return
@@ -2441,7 +2939,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             op = str(body.get('op') or '').strip()
             kind = op.split(':', 1)[0]
-            if kind not in ('md', 'icons', 'stars', 'all'):
+            if kind not in ('md', 'icons', 'stars', 'sites', 'all'):
                 self._send(400, json.dumps({'ok': False, 'msg': '未知删除类型'}),
                            'application/json; charset=utf-8')
                 return
@@ -2460,7 +2958,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             task = body.get('task')
             if task == 'md':
-                started, msg = run_sync(args=['--if-stale', '20'])
+                started, msg = run_sync(args=['--if-stale', '1'])
             elif task == 'mdforce':
                 started, msg = run_sync(force=True)
             elif task == 'stats':
@@ -2480,6 +2978,8 @@ class Handler(BaseHTTPRequestHandler):
                                'application/json; charset=utf-8')
                     return
                 started, msg = run_sites(['--issues', spec] if spec else [])
+            elif task == 'trending':
+                started, msg = run_trending()
             elif task == 'sync-issue':
                 spec = str(body.get('issues') or '').strip()
                 if not re.match(r'^[\d,\-]+$', spec):

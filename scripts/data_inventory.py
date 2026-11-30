@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""数据管理：列出/删除缓存数据（md、图标、Star/Forks 快照）。供管理界面调用，输出 JSON。
+"""数据管理：列出/删除缓存数据（md、图标、Star/Forks 快照、项目官网）。供管理界面调用，输出 JSON。
 
 用法：
     python3 data_inventory.py                       # 输出全部清单
     python3 data_inventory.py --delete md:128       # 删除第128期中文 md（英文用 md:128:en / md:128:all）
     python3 data_inventory.py --delete icons:128    # 删除第128期图标（期目录 + 扁平硬链接）
     python3 data_inventory.py --delete stars:128    # 删除第128期仓库的 Star 快照
+    python3 data_inventory.py --delete sites:128    # 删除第128期仓库的官网缓存（下次同步会重抓）
 """
 import argparse
 import json
@@ -219,6 +220,57 @@ def delete_icons(spec):
     return {'removedIssues': removed}
 
 
+def delete_sites(spec):
+    """删除指定期仓库的官网缓存（data/sites.json + data/sites.js）。
+
+    清掉后这些仓库会被 fetch_sites.py 视为「还没抓过」，下次同步会重新请求官网地址。
+    """
+    want = _parse_spec(spec)
+    files = ist.md_files()
+    keys = set()
+    for n in want:
+        if n not in files:
+            continue
+        for r in ist.parse_issue(n, files[n]):
+            if r.get('repo'):
+                keys.add(r['repo'].strip().lower())
+    if not keys:
+        return {'ok': True, 'removedRepos': 0, 'before': _sites_len(), 'after': _sites_len()}
+    before = _sites_len()
+    data = {}
+    fp = os.path.join(DATA, 'sites.json')
+    try:
+        data = json.load(open(fp, encoding='utf-8'))
+    except Exception:
+        data = {}
+    for k in list(data.keys()):
+        if k.strip().lower() in keys:
+            data.pop(k, None)
+    try:
+        os.makedirs(DATA, exist_ok=True)
+        tmp = fp + '.tmp'
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, fp)
+    except Exception as e:
+        return {'ok': False, 'error': str(e)}
+    # 重新生成前端用的 sites.js
+    try:
+        js = {k: (v.get('site') or '') for k, v in data.items() if (v.get('site') or '').strip()}
+        with open(os.path.join(DATA, 'sites.js'), 'w', encoding='utf-8') as f:
+            f.write('window.HG_SITES=' + json.dumps(js, ensure_ascii=False, separators=(',', ':')) + ';\n')
+    except Exception:
+        pass
+    return {'ok': True, 'removedRepos': before - len(data), 'before': before, 'after': len(data)}
+
+
+def _sites_len():
+    try:
+        return len(json.load(open(os.path.join(DATA, 'sites.json'), encoding='utf-8')))
+    except Exception:
+        return 0
+
+
 def delete_stars(spec):
     """删除指定期仓库的 Star 快照（从 projects.html 的 GH_STATS 移除）。"""
     want = _parse_spec(spec)
@@ -261,7 +313,7 @@ def delete_stars(spec):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--delete', metavar='OP', help='删除操作，如 md:128 / icons:125-127 / stars:128')
+    ap.add_argument('--delete', metavar='OP', help='删除操作，如 md:128 / icons:125-127 / stars:128 / sites:128')
     args = ap.parse_args()
     if args.delete:
         op = args.delete
@@ -272,12 +324,15 @@ def main():
             result = delete_icons(spec)
         elif kind == 'stars':
             result = delete_stars(spec)
+        elif kind == 'sites':
+            result = delete_sites(spec)
         elif kind == 'all':
-            # 删除全部：中英 md + 图标 + Star/Forks
+            # 删除全部：中英 md + 图标 + Star/Forks + 官网
             r_md = delete_md(spec + ':all' if ':' not in spec else spec)
             r_icons = delete_icons(spec)
             r_stars = delete_stars(spec)
-            result = {'ok': True, 'md': r_md, 'icons': r_icons, 'stars': r_stars}
+            r_sites = delete_sites(spec)
+            result = {'ok': True, 'md': r_md, 'icons': r_icons, 'stars': r_stars, 'sites': r_sites}
         else:
             result = {'ok': False, 'error': '未知删除类型: ' + kind}
         print(json.dumps({'ok': result.get('ok', True), 'op': op, 'result': result}, ensure_ascii=False))

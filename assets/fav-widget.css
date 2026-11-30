@@ -1,0 +1,178 @@
+/* ===========================================================
+   顶栏「我的收藏」组件（首页 / 详情页 / 排行榜页共用）
+   依赖各页共有变量：--surface --border --soft --text --muted
+   --faint --primary --primary-soft
+   可选：--hover --danger --sb（缺失时在 .fw-pop 内用兜底值）
+   =========================================================== */
+.fw-wrap{position:relative;display:inline-flex;align-items:center}
+
+.fw-btn{
+  height:34px;width:36px;padding:0;display:inline-flex;align-items:center;justify-content:center;
+  background:var(--surface);color:var(--muted);cursor:pointer;
+  border:1px solid var(--border);border-radius:8px;
+  transition:color .14s ease,border-color .14s ease,background-color .14s ease;
+}
+.fw-btn:hover{color:var(--primary);border-color:var(--primary);background:var(--primary-soft)}
+.fw-btn:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.fw-btn svg{width:17px;height:17px;display:block}
+.fw-btn[aria-expanded="true"]{color:var(--primary);border-color:var(--primary);background:var(--primary-soft)}
+
+/* ---------- 下拉面板 ---------- */
+.fw-pop{
+  position:absolute;top:calc(100% + 8px);left:50%;transform:translateX(-50%);
+  width:396px;max-width:calc(100vw - 32px);
+  background:var(--surface);border:1px solid var(--border);border-radius:14px;
+  box-shadow:0 1px 2px rgba(16,24,40,.05),0 16px 40px -12px rgba(16,24,40,.22);
+  z-index:70;overflow:hidden;color:var(--text);
+  /* 兜底 token：部分页面 :root 未定义这几个 */
+  --fw-sb:var(--sb,#c6c9d1);
+  --fw-danger:var(--danger,#d93a3a);
+}
+.fw-pop[hidden]{display:none}
+html.dark .fw-pop{
+  --fw-sb:#3c414e;
+  --fw-danger:#ff6b6b;
+  box-shadow:0 1px 2px rgba(0,0,0,.45),0 18px 44px -12px rgba(0,0,0,.7);
+}
+
+/* ---------- 头部：搜索框 + 计数 ---------- */
+.fw-head{
+  display:flex;align-items:center;gap:10px;height:48px;padding:0 16px;
+  border-bottom:1px solid var(--border);
+}
+.fw-search{display:flex;align-items:center;gap:8px;flex:1;min-width:0;cursor:text}
+.fw-mag{width:15px;height:15px;flex:none;color:var(--faint);transition:color .14s ease}
+.fw-search:focus-within .fw-mag{color:var(--muted)}
+.fw-input{
+  flex:1;min-width:0;height:32px;padding:0;border:0;background:transparent;outline:0;
+  font:inherit;font-size:13px;color:var(--text);
+}
+.fw-input::placeholder{color:var(--faint)}
+.fw-input::-webkit-search-cancel-button,
+.fw-input::-webkit-search-decoration{-webkit-appearance:none;appearance:none}
+.fw-sub{
+  flex:none;font-size:11.5px;line-height:32px;color:var(--muted);
+  font-variant-numeric:tabular-nums;white-space:nowrap;
+}
+.fw-sub[hidden]{display:none}
+
+/* ---------- 列表 ---------- */
+.fw-list{
+  padding:6px 8px 16px;max-height:340px;overflow-y:auto;overscroll-behavior:contain;
+  scrollbar-width:thin;scrollbar-color:var(--fw-sb) transparent;
+}
+.fw-list.scrollable{
+  -webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 26px),transparent);
+  mask-image:linear-gradient(to bottom,#000 calc(100% - 26px),transparent);
+}
+.fw-list::-webkit-scrollbar{width:10px}
+.fw-list::-webkit-scrollbar-thumb{
+  background:var(--fw-sb);border-radius:8px;border:3px solid transparent;background-clip:content-box;
+}
+.fw-list::-webkit-scrollbar-track{background:transparent}
+
+/* ---------- 条目：整条是 <a>，删除按钮是它的兄弟 ---------- */
+.fw-row{position:relative}
+/* 条目之间的细分隔线，左右与图标 / 右端留白对齐 */
+.fw-row+.fw-row::before{
+  content:"";position:absolute;left:8px;right:8px;top:0;height:1px;
+  background:var(--border);pointer-events:none;
+}
+.fw-item{
+  display:flex;align-items:center;gap:12px;padding:9px 42px 9px 8px;border-radius:10px;
+  text-decoration:none;color:inherit;cursor:pointer;
+  transition:background-color .14s ease,opacity .12s ease,transform .12s ease;
+}
+.fw-item:hover{background:var(--soft)}
+.fw-item:focus-visible{outline:2px solid var(--primary);outline-offset:-2px}
+.fw-item.leaving{opacity:0;transform:translateX(6px)}
+
+.fw-thumb{
+  position:relative;width:40px;height:40px;flex:0 0 40px;border-radius:10px;overflow:hidden;
+  display:flex;align-items:center;justify-content:center;
+  font-size:15px;font-weight:700;letter-spacing:.02em;background:var(--soft);color:var(--muted);
+}
+.fw-thumb img{
+  position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
+  background:var(--surface);border:0;
+}
+
+/* 首字母块配色：同名永远同色 */
+.fw-t1{background:#eef3ff;color:#3b6fd4}
+.fw-t2{background:#eaf7ef;color:#2f8f5b}
+.fw-t3{background:#fdf0e7;color:#c1703a}
+.fw-t4{background:#f1eefc;color:#6b54c7}
+.fw-t5{background:#fdeff3;color:#c2477a}
+html.dark .fw-t1{background:rgba(90,166,255,.16);color:#8fb8ff}
+html.dark .fw-t2{background:rgba(63,185,127,.16);color:#6fd39c}
+html.dark .fw-t3{background:rgba(230,150,80,.16);color:#e8a970}
+html.dark .fw-t4{background:rgba(139,120,255,.18);color:#a99bff}
+html.dark .fw-t5{background:rgba(226,110,150,.16);color:#ef92b4}
+
+.fw-info{min-width:0;flex:1}
+
+/* 标题 + 简介 */
+.fw-name{
+  display:block;min-width:0;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font-size:12.5px;font-weight:600;line-height:1.35;color:var(--text);
+  transition:color .14s ease;
+}
+.fw-desc{
+  display:block;margin-top:3px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font-size:11.5px;line-height:1.45;color:var(--muted);
+}
+/* 只有真被截断才由 JS 挂 title，光标改成 help */
+.fw-desc[title]{cursor:help}
+/* 悬停整条时标题转主色 */
+.fw-row:hover .fw-name,.fw-row:focus-within .fw-name{color:var(--primary)}
+
+.fw-meta{
+  display:flex;align-items:baseline;justify-content:space-between;gap:10px;
+  margin-top:3px;font-size:11px;line-height:1.3;color:var(--muted);
+}
+.fw-ml{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fw-mr{flex:none;color:var(--muted);font-variant-numeric:tabular-nums}
+.fw-star{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+.fw-star svg{width:10px;height:10px;vertical-align:-1px;margin-right:2px}
+
+/* ---------- 删除按钮：绝对定位，上下居中 ---------- */
+.fw-rm{
+  position:absolute;top:50%;right:9px;transform:translateY(-50%);
+  width:26px;height:26px;display:grid;place-items:center;
+  border:0;border-radius:7px;background:transparent;color:var(--muted);
+  cursor:pointer;opacity:0;z-index:1;
+  transition:opacity .14s ease,color .14s ease,background-color .14s ease;
+}
+.fw-rm svg{width:12px;height:12px;display:block}
+.fw-row:hover .fw-rm,.fw-rm:focus-visible{opacity:1}
+.fw-rm:hover{background:var(--surface);color:var(--fw-danger);box-shadow:0 0 0 1px var(--border)}
+.fw-rm:focus-visible{outline:2px solid var(--primary);outline-offset:1px}
+@media (hover:none){.fw-rm{opacity:.6}}
+
+/* ---------- 空状态 ---------- */
+.fw-empty{padding:38px 20px 34px;text-align:center}
+.fw-empty.compact{padding:28px 20px 26px}
+.fw-empty .ring{
+  width:44px;height:44px;margin:0 auto;border-radius:50%;background:var(--soft);
+  display:grid;place-items:center;color:var(--faint);
+}
+.fw-empty .ring svg{width:20px;height:20px}
+.fw-empty p{margin:14px 0 0;font-size:13px;font-weight:500;color:var(--text)}
+.fw-empty small{display:block;margin-top:4px;font-size:11.5px;color:var(--muted)}
+
+/* ---------- 窄屏 ---------- */
+@media(max-width:820px){
+  .fw-btn{width:34px;height:34px}
+  .fw-btn svg{width:16px;height:16px}
+  .fw-pop{width:min(396px,calc(100vw - 24px))}
+}
+@media(max-width:440px){
+  .fw-thumb{width:36px;height:36px;flex-basis:36px;border-radius:9px;font-size:14px}
+  .fw-item{padding:8px 40px 8px 6px;gap:10px}
+  .fw-list{max-height:300px}
+}
+@media(prefers-reduced-motion:reduce){
+  .fw-btn,.fw-pop,.fw-pop *{transition:none!important}
+}
