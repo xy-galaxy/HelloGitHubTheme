@@ -1469,14 +1469,20 @@ def _linkify_md(d):
                             + m.group(1) + '</a>', s)
 
 
-def build_stars_page(lang='zh'):
-    """公开的排行榜页（无需登录）：/stars?lang=zh|en。
-    卡片式榜单，按 Star / Forks 排序，可按收录时间（快捷区间/自定义范围）筛选。
-    顶部 tab：所有仓库(默认，本地 4305 个) / 日榜 / 周榜 / 月榜（GitHub 全网 Trending）。"""
-    is_en = (lang == 'en')
+PAGE_SIZE = 50   # 榜单每页条数：首屏 SSR 一页，其余由 /api/stars/page 滚动追加
+
+
+def _ym_minus(ym, n):
+    """'2026.05' 往前推 n 个月 → '2026.03'。"""
+    y, m = (int(x) for x in ym.split('.'))
+    i = y * 12 + m - 1 - n
+    return '%d.%02d' % (i // 12, i % 12 + 1)
+
+
+def _stars_rows():
+    """所有仓库的榜单原始行（star/fork 降序）。首屏与分页接口共用。"""
     cards = repo_cards()
     gh = _read_gh_stats()
-    trending = _read_trending()
     rows = []
     for repo, v in gh.items():
         try:
@@ -1487,17 +1493,33 @@ def build_stars_page(lang='zh'):
         rows.append({'repo': repo, 'star': star, 'fork': fork, 'c': c,
                      'ym': c.get('ym') or ''})
     rows.sort(key=lambda x: (-x['star'], -x['fork'], x['repo']))
-    total = len(rows)
-    months = sorted({r['ym'] for r in rows if r['ym']}, reverse=True)
-    latest = months[0] if months else ''
-    span = (months[-1] + ' – ' + latest) if months else '—'
-    # 首屏就按默认筛选（最近 3 个月）显示条数，避免 JS 执行前显示全量数字
-    def _ym_minus(ym, n):
-        y, m = (int(x) for x in ym.split('.'))
-        i = y * 12 + m - 1 - n
-        return '%d.%02d' % (i // 12, i % 12 + 1)
-    default_lo = _ym_minus(latest, 2) if latest else ''
-    default_n = sum(1 for r in rows if r['ym'] and r['ym'] >= default_lo) if default_lo else total
+    return rows
+
+
+def _stars_filter_sort(rows, key='star', lo='', hi='', term=''):
+    """按收录时间区间 + 仓库名关键字过滤，再按当前排序键重排。
+    排序规则与旧前端逻辑一致：主键降序 → 次键降序 → 仓库名升序。"""
+    term = (term or '').strip().lower()
+    out = []
+    for r in rows:
+        ym = r['ym'] or ''
+        if lo and not (ym and ym >= lo):
+            continue
+        if hi and not (ym and ym <= hi):
+            continue
+        if term and term not in r['repo'].lower():
+            continue
+        out.append(r)
+    if key == 'fork':
+        out.sort(key=lambda x: (-x['fork'], -x['star'], x['repo']))
+    else:
+        out.sort(key=lambda x: (-x['star'], -x['fork'], x['repo']))
+    return out
+
+
+def _stars_ui(lang):
+    """榜单页文案与图标。首屏与分页接口共用，避免两套文案分叉。"""
+    is_en = (lang == 'en')
     T = {
         'title': 'Leaderboard' if is_en else '排行榜',
         'logoSub': 'Open Source Collection · Leaderboard' if is_en else '开源项目清单 · 排行榜',
@@ -1527,6 +1549,8 @@ def build_stars_page(lang='zh'):
         'viewOrigin': 'View original image' if is_en else '查看原图',
         'noIssue': '—' if is_en else '未收录',
         'toTop': 'Back to top' if is_en else '返回顶部',
+        'more': 'Load more' if is_en else '加载更多',
+        'noMore': 'That is all' if is_en else '已经到底了',
         'tabAll': 'All repos' if is_en else '所有仓库',
         'tabDaily': 'Daily' if is_en else '日榜',
         'tabWeekly': 'Weekly' if is_en else '周榜',
@@ -1565,9 +1589,20 @@ def build_stars_page(lang='zh'):
     caret_icon = ('<svg class="caret" viewBox="0 0 12 12" fill="none" stroke="currentColor" '
                   'stroke-width="1.4" stroke-linecap="round"><path d="M3 4.5l3 3 3-3"/></svg>')
     eye_icon = '<svg class="si"><use href="#i-eye"/></svg>'
+    return is_en, T, {
+        'sprite': sprite, 'star': star_icon, 'fork': fork_icon,
+        'fav': fav_icon, 'favOn': fav_icon_on, 'save': save_label,
+        'unsave': star_label, 'eye': eye_icon,
+        'home': home_icon, 'cal': cal_icon, 'caret': caret_icon,
+    }
 
-    body = []
-    for i, r in enumerate(rows, 1):
+
+def _stars_cards_html(rows, is_en, T, IC, start=1):
+    """榜单行 → 卡片 HTML。首屏与分页接口共用，保证两处标记完全一致。"""
+    star_icon, fork_icon = IC['star'], IC['fork']
+    fav_icon, save_label, eye_icon = IC['fav'], IC['save'], IC['eye']
+    out = []
+    for i, r in enumerate(rows, start):
         c = r['c']
         repo = r['repo']
         owner, _, rname = repo.partition('/')
@@ -1600,11 +1635,11 @@ def build_stars_page(lang='zh'):
                           + ' ' + T['shared'] + '</span>')
         else:
             meta_owner = '<span class="ow">' + html.escape(owner) + '</span>'
-        body.append(
+        out.append(
             '<div class="card' + (' top3' if i <= 3 else '') + '" data-k="' + html.escape(repo, quote=True)
             + '" data-s="' + str(r['star']) + '" data-f="' + str(r['fork'])
             + '" data-ym="' + ym + '">'
-            + '<span class="rk"></span>'
+            + '<span class="rk">' + str(i) + '</span>'
             + '<div class="thumb" data-view="' + html.escape(view_url, quote=True)
             + '" title="' + html.escape(view_title, quote=True) + '">'
             + '<img src="' + html.escape(_icon_src(seed), quote=True) + '" alt="" loading="lazy" '
@@ -1622,6 +1657,36 @@ def build_stars_page(lang='zh'):
             + '<span class="stats"><span class="stat star" title="GitHub Stars">' + star_icon + _fmt_num(r['star']) + '</span>'
             + '<span class="stat fork" title="GitHub Forks">' + fork_icon + _fmt_num(r['fork']) + '</span></span>'
             + '</div></div></div>')
+
+    return ''.join(out)
+
+
+def build_stars_page(lang='zh'):
+    """公开的排行榜页（无需登录）：/stars?lang=zh|en。
+    卡片式榜单，按 Star / Forks 排序，可按收录时间（快捷区间/自定义范围）筛选。
+    首屏只 SSR 一页（PAGE_SIZE 条），其余滚动时由 /api/stars/page 追加；
+    搜索 / 排序 / 时间筛选都转到服务端，避免把 4000+ 张卡片一次性塞进 HTML。
+    顶部 tab：所有仓库 / 日榜 / 周榜 / 月榜（GitHub 全网 Trending）。"""
+    is_en, T, IC = _stars_ui(lang)
+    sprite, star_icon, fork_icon = IC['sprite'], IC['star'], IC['fork']
+    fav_icon, fav_icon_on = IC['fav'], IC['favOn']
+    save_label, star_label = IC['save'], IC['unsave']
+    eye_icon, home_icon = IC['eye'], IC['home']
+    cal_icon, caret_icon = IC['cal'], IC['caret']
+
+    cards = repo_cards()
+    trending = _read_trending()
+    rows = _stars_rows()
+    total = len(rows)
+    months = sorted({r['ym'] for r in rows if r['ym']}, reverse=True)
+    latest = months[0] if months else ''
+    span = (months[-1] + ' – ' + latest) if months else '—'
+    # 首屏就按默认筛选（最近 3 个月）渲染，避免 JS 执行前显示全量数字
+    default_lo = _ym_minus(latest, 2) if latest else ''
+    default_preset = 'm3' if latest else 'all'
+    first_all = _stars_filter_sort(rows, 'star', default_lo)
+    default_n = len(first_all)
+    body = _stars_cards_html(first_all[:PAGE_SIZE], is_en, T, IC, 1)
 
     opts = ['<option value="">' + T['all'] + '</option>']
     opts += ['<option value="' + m + '">' + m + '</option>' for m in months]
@@ -1841,6 +1906,10 @@ html.dark .meta .stat.star{color:#e0b45c}
 .to-top svg{width:19px;height:19px}
 .empty{background:var(--surface);border-radius:12px;text-align:center;color:var(--muted);padding:64px 20px;font-size:13px}
 .empty[hidden]{display:none}
+.more{display:block;margin:20px auto 48px;padding:9px 30px;border:1px solid var(--border);background:var(--surface);color:var(--muted);border-radius:999px;font:inherit;font-size:13px;cursor:pointer;transition:color .18s,border-color .18s}
+.more[hidden]{display:none}
+.more:hover{color:var(--primary);border-color:var(--primary)}
+.more.loading{opacity:.55;cursor:default}
 /* 图标/原图查看：与首页一致 */
 .imgview{position:fixed;inset:0;z-index:999;background:rgba(10,14,22,.82);display:flex;align-items:center;justify-content:center;backdrop-filter:blur(4px)}
 .imgview.hide{display:none}
@@ -1893,10 +1962,12 @@ html.dark .meta .stat.star{color:#e0b45c}
       q=document.getElementById('q'),
       res=document.getElementById('result'),
       empty=document.getElementById('empty'),
-      cards=[].slice.call(list.querySelectorAll('.card')),
       TOTAL=__TOTAL__, LATEST=__LATEST__, SPAN=__SPAN__, RESULT=__RESULT__,
       key='star', preset='all', lo='', hi='', STORE='hg-stars-view',
-      SITE_LABEL=__T_SITE__;
+      SITE_LABEL=__T_SITE__, LANG=__LANG__, PSIZE=__PSIZE__,
+      SSR_SIG=__SSR_SIG__, DEF_N=__DEF_N__,
+      more=document.getElementById('more'),
+      rendered=0, shown=DEF_N, loading=false, reqId=0, qTimer=0;
 
   function saveView(){
     try{localStorage.setItem(STORE,JSON.stringify({
@@ -1931,35 +2002,81 @@ html.dark .meta .stat.star{color:#e0b45c}
     if(preset==='y3')return[idxYm(b-35),''];
     return['',''];
   }
-  function val(c,k){return +(k==='star'?c.dataset.s:c.dataset.f)||0}
-  function cmp(a,b){
-    var x=val(b,key)-val(a,key);
-    if(x)return x;
-    x=val(b,key==='star'?'fork':'star')-val(a,key==='star'?'fork':'star');
-    if(x)return x;
-    return (a.dataset.k||'').localeCompare(b.dataset.k||'');
+  function sig(){
+    return key+'|'+preset+'|'+(lo||'')+'|'+(hi||'')+'|'+(((q&&q.value)||'').trim());
+  }
+  function pageURL(off){
+    return '/api/stars/page?lang='+LANG+'&key='+key
+      +'&lo='+encodeURIComponent(lo||'')+'&hi='+encodeURIComponent(hi||'')
+      +'&q='+encodeURIComponent(((q&&q.value)||'').trim())
+      +'&offset='+off+'&limit='+PSIZE;
+  }
+  /* 新追加的卡片：补「官网」入口（与首页共用 sites.js），并同步收藏星标 */
+  function decorate(scope){
+    var sites=window.HG_SITES||{};
+    [].forEach.call((scope||document).querySelectorAll('.card'),function(c){
+      if(c.dataset.siteDone)return;
+      c.dataset.siteDone='1';
+      var u=(sites[(c.dataset.k||'').toLowerCase()]||'').toString().trim();
+      if(!u)return;
+      var a=document.createElement('a');
+      a.className='meta-site';a.href=u;a.target='_blank';a.rel='noopener';
+      a.title=SITE_LABEL+' · '+u;
+      a.innerHTML='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">'
+        +'<circle cx="8" cy="8" r="5.6"/><path d="M2.6 8h10.8M8 2.4c1.6 1.7 2.4 3.6 2.4 5.6S9.6 12.3 8 13.6C6.4 11.9 5.6 10 5.6 8S6.4 4.1 8 2.4z"/></svg>'+SITE_LABEL;
+      var stats=c.querySelector('.meta .stats');
+      if(stats&&stats.parentNode)stats.parentNode.insertBefore(a,stats);
+    });
+    if(typeof syncFavBtns==='function')syncFavBtns();
+  }
+  function paint(html,append){
+    if(append)list.insertAdjacentHTML('beforeend',html);
+    else list.innerHTML=html;
+    decorate();
+  }
+  function updateBar(){
+    empty.hidden=shown>0;
+    res.textContent=RESULT.replace('{t}',TOTAL).replace('{span}',SPAN).replace('{n}',shown);
+    if(more){
+      more.hidden=rendered>=shown;
+      more.disabled=false;
+      more.classList.remove('loading');
+    }
+  }
+  /* 分页取数：reset=true 重取第一页（筛选/排序变化），否则追加下一页 */
+  function load(reset){
+    if(loading&&!reset)return;   /* 追加请求进行中就别再排一个；重取首屏则直接抢占（旧响应按 reqId 丢弃） */
+    loading=true;
+    if(more){more.disabled=true;more.classList.add('loading')}
+    var off=reset?0:rendered, my=++reqId;
+    fetch(pageURL(off),{headers:{'Accept':'application/json'},credentials:'same-origin'})
+      .then(function(r){return r.json()})
+      .then(function(d){
+        if(my!==reqId)return;
+        loading=false;
+        shown=+d.total||0;
+        if(reset){rendered=0;paint(d.html||'',false)}
+        else paint(d.html||'',true);
+        rendered+=+d.count||0;
+        updateBar();
+      })
+      .catch(function(){
+        if(my!==reqId)return;
+        loading=false;
+        if(more){more.disabled=false;more.classList.remove('loading')}
+      });
   }
   function apply(){
     var b=bounds();lo=b[0];hi=b[1];
-    var term=(q.value||'').trim().toLowerCase(),n=0;
-    cards.sort(cmp);
-    for(var i=0;i<cards.length;i++){
-      var c=cards[i],ym=c.dataset.ym||'';
-      var ok=(!lo||(ym&&ym>=lo))&&(!hi||(ym&&ym<=hi))&&(!term||(c.dataset.k||'').toLowerCase().indexOf(term)>=0);
-      if(ok){
-        n++;c.hidden=false;c.classList.toggle('top3',n<=3);c.querySelector('.rk').textContent=n;
-        list.appendChild(c);
-      }else{c.hidden=true}
-    }
-    empty.hidden=n>0;
-    res.textContent=RESULT.replace('{t}',TOTAL).replace('{span}',SPAN).replace('{n}',n);
+    load(true);
   }
-  function setPreset(p){
+  function setPreset(p,fire){
     preset=p;
     [].forEach.call(menu.querySelectorAll('.sort-opt'),function(o){o.classList.toggle('on',o.dataset.range===p)});
     var label={all:__T_ALL__,m3:__T_M3__,y1:__T_Y1__,y3:__T_Y3__,custom:__T_CUSTOM__}[p]||__T_ALL__;
     lb.textContent=label;
-    apply();saveView();
+    if(fire!==false)apply();
+    saveView();
   }
   function openMenu(on){
     menu.hidden=!on;btn.setAttribute('aria-expanded',on?'true':'false');
@@ -2012,7 +2129,11 @@ html.dark .meta .stat.star{color:#e0b45c}
   document.addEventListener('keydown',function(e){
     if(e.key==='/'&&document.activeElement!==q&&q){e.preventDefault();q.focus()}
   });
-  if(q)q.addEventListener('input',function(){apply();saveView();syncClear()});
+  if(q)q.addEventListener('input',function(){
+    saveView();syncClear();
+    clearTimeout(qTimer);
+    qTimer=setTimeout(function(){apply()},220);   /* 防抖：打到服务端过滤 */
+  });
   /* 返回顶部 */
   var toTop=document.getElementById('toTop');
   if(toTop)toTop.onclick=function(){window.scrollTo(0,0)};
@@ -2068,21 +2189,8 @@ html.dark .meta .stat.star{color:#e0b45c}
   syncFavBtns();
   /* 顶栏收藏面板里增删后，同步刷新卡片上的星标 */
   if(window.FavWidget)FavWidget.onChange(function(){syncFavBtns()});
-  /* 官网：与首页共用 data/sites.js，按仓库名匹配后插在 Star 左侧 */
-  (function(){
-    var sites=window.HG_SITES||{};
-    [].forEach.call(document.querySelectorAll('.cards .card'),function(c){
-      var u=(sites[(c.dataset.k||'').toLowerCase()]||'').toString().trim();
-      if(!u)return;
-      var a=document.createElement('a');
-      a.className='meta-site';a.href=u;a.target='_blank';a.rel='noopener';
-      a.title=SITE_LABEL+' · '+u;
-      a.innerHTML='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">'
-        +'<circle cx="8" cy="8" r="5.6"/><path d="M2.6 8h10.8M8 2.4c1.6 1.7 2.4 3.6 2.4 5.6S9.6 12.3 8 13.6C6.4 11.9 5.6 10 5.6 8S6.4 4.1 8 2.4z"/></svg>'+SITE_LABEL;
-      var stats=c.querySelector('.meta .stats');
-      if(stats)stats.parentNode.insertBefore(a,stats);
-    });
-  })();
+  /* 官网入口：与首页共用 data/sites.js，按仓库名匹配后插在 Star 左侧（新追加卡片同样处理） */
+  decorate();
   /* 图标 / 原图查看弹层：与首页一致 */
   var imgview=document.getElementById('imgview'), imgviewImg=document.getElementById('imgviewImg');
   function openRawImage(u){
@@ -2108,11 +2216,29 @@ html.dark .meta .stat.star{color:#e0b45c}
     if(/^\\d{4}\\.\\d{2}$/.test(saved.hi||'')&&to)to.value=saved.hi;
     var p=['all','m3','y1','y3','custom'].indexOf(saved.preset)>=0?saved.preset:(LATEST?'m3':'all');
     if(p==='custom'&&!(from&&from.value)&&!(to&&to.value))p='all';   /* 空区间退回不限 */
-    setPreset(p);
+    setPreset(p,false);
   }else{
-    setPreset(LATEST ? 'm3' : 'all');   /* 默认最近 3 个月；无月份数据时退回不限 */
+    setPreset(LATEST ? 'm3' : 'all',false);   /* 默认最近 3 个月；无月份数据时退回不限 */
   }
   syncClear();
+  /* 首屏 SSR 已按默认条件渲染好一页：只有本地保存的筛选与它不同，才重新取数 */
+  var _b=bounds();lo=_b[0];hi=_b[1];
+  if(sig()===SSR_SIG){
+    rendered=list.querySelectorAll('.card').length;
+    shown=Math.max(DEF_N,rendered);
+    decorate();updateBar();
+  }else{
+    load(true);
+  }
+  /* 滚动到底自动追加下一页；「加载更多」按钮同时保留为手动兜底 */
+  if(more){
+    more.addEventListener('click',function(){load(false)});
+    if(window.IntersectionObserver){
+      new IntersectionObserver(function(es){
+        if(es[0].isIntersecting&&!loading&&rendered<shown)load(false);
+      },{rootMargin:'600px 0px'}).observe(more);
+    }
+  }
   /* ---------- 榜单 tab 切换：所有仓库 / 日榜 / 周榜 / 月榜 ---------- */
   var tabsWrap=document.getElementById('tabs');
   var TR_INFO=__TR_INFO__;
@@ -2188,6 +2314,10 @@ html.dark .meta .stat.star{color:#e0b45c}
                        + T['updatedAt'] + ' ' + _tr_upd)
 
     js = (js.replace('__TOTAL__', str(total))
+            .replace('__DEF_N__', str(default_n))
+            .replace('__SSR_SIG__', json.dumps('star|' + default_preset + '|' + default_lo + '||'))
+            .replace('__PSIZE__', str(PAGE_SIZE))
+            .replace('__LANG__', json.dumps(lang))
             .replace('__LATEST__', json.dumps(latest))
             .replace('__SPAN__', json.dumps(span, ensure_ascii=False))
             .replace('__RESULT__', json.dumps(T['result'], ensure_ascii=False))
@@ -2280,8 +2410,9 @@ html.dark .meta .stat.star{color:#e0b45c}
             '</div>'
             # 所有仓库视图：列表
             '<div class="view" id="view-all">'
-            '<div class="cards" id="list">' + ''.join(body) + '</div>'
+            '<div class="cards" id="list">' + body + '</div>'
             '<div class="empty" id="empty" hidden>' + T['empty'] + '</div>'
+            '<button class="more" id="more" type="button" hidden>' + T['more'] + '</button>'
             '</div>'
             # 日榜 / 周榜 / 月榜视图（GitHub 全网 Trending）
             '<div class="view" id="view-daily" hidden>'
@@ -2701,6 +2832,38 @@ class Handler(BaseHTTPRequestHandler):
                 return
             page = build_md_page(int(issue), lang, '/md', raw)
             self._send(200, page, 'text/html; charset=utf-8')
+        elif path == '/api/stars/page':
+            """榜单分页接口（公开）：/api/stars/page?lang=&key=&lo=&hi=&q=&offset=&limit=
+            返回 JSON {total, count, offset, html}，html 为服务端渲染好的卡片片段，
+            与首屏用的是同一个函数，标记不会分叉。"""
+            pq = parse_qs(u.query)
+            lang = self._pref_lang(pq)
+            key = (pq.get('key') or ['star'])[0]
+            if key not in ('star', 'fork'):
+                key = 'star'
+            lo = (pq.get('lo') or [''])[0][:7]
+            hi = (pq.get('hi') or [''])[0][:7]
+            term = ((pq.get('q') or [''])[0] or '')[:120]
+            try:
+                offset = max(0, int((pq.get('offset') or ['0'])[0]))
+            except ValueError:
+                offset = 0
+            try:
+                limit = min(100, max(1, int((pq.get('limit') or [str(PAGE_SIZE)])[0])))
+            except ValueError:
+                limit = PAGE_SIZE
+            is_en, T, IC = _stars_ui(lang)
+            rows = _stars_filter_sort(_stars_rows(), key, lo, hi, term)
+            page = rows[offset:offset + limit]
+            payload = {
+                'total': len(rows),
+                'count': len(page),
+                'offset': offset,
+                'html': _stars_cards_html(page, is_en, T, IC, offset + 1),
+            }
+            self._send(200, json.dumps(payload, ensure_ascii=False),
+                       'application/json; charset=utf-8',
+                       {'Cache-Control': 'no-store'})
         elif path == '/stars':
             """公开的排行榜页（无需登录）：/stars?lang=zh|en。"""
             q = parse_qs(u.query)
