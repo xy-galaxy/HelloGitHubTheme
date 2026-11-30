@@ -107,14 +107,6 @@ html.dark ::-webkit-scrollbar-thumb:hover{background:#79808e;background-clip:pad
 .nav a:hover{background:var(--hover);color:var(--text)}
 .nav a.on{background:var(--primary-soft);color:var(--primary)}
 .nav a.on::before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:3px;border-radius:2px;background:var(--primary)}
-.nav a .cat-ico{--brand:var(--primary);width:18px;height:18px;flex:none;display:flex;align-items:center;justify-content:center;color:var(--muted);transition:color .12s}
-.nav a .cat-ico svg{width:18px;height:18px;display:block;overflow:visible}
-.nav a .cat-ico .bd{fill:var(--soft);transition:fill .12s}
-.nav a .cat-ico .tx{fill:var(--muted);transition:fill .12s}
-.nav a:hover .cat-ico .bd{fill:var(--border)}
-.nav a.on .cat-ico{color:var(--primary)}
-.nav a.on .cat-ico .bd{fill:var(--brand)}
-.nav a.on .cat-ico .tx{fill:#fff}
 .nav a .count{margin-left:auto;font-size:11px;color:var(--faint);font-variant-numeric:tabular-nums}
 .nav a.on .count{color:var(--primary)}
 .issue-bar{display:flex;align-items:center;gap:10px;flex:1;justify-content:flex-start;min-width:0}
@@ -219,13 +211,13 @@ html.dark .card-fav.on{color:#e0b45c;border-color:#c9922f}
 /* ------- 右侧信息栏 ------- */
 .right{display:flex;flex-direction:column;gap:15px;align-self:stretch}
 /* 右侧卡片：正文随页面正常滚动，标题滚到顶部后浮成一条固定的行 */
-.rcard{background:var(--surface);padding:16px;box-shadow:var(--shadow)}
+.rcard{background:var(--surface);padding:12px 16px;box-shadow:var(--shadow)}
 /* 吸顶条：未吸顶时不可见、跟着卡片标题一起走（位置字号完全一致），
    标题到顶原位落定，所以看不出“跳出来”的动作 */
 .rbar{position:fixed;left:0;top:0;z-index:35;display:none;align-items:flex-start;padding:12px 16px 0;background:var(--surface);visibility:hidden;pointer-events:none;will-change:transform}
 .rbar.on{visibility:visible;box-shadow:inset 0 -1px 0 var(--border);pointer-events:auto}
 .rbar h3{margin:0;width:100%;font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:8px;color:var(--text)}
-.rbar h3 .rank-head{display:flex;align-items:center;gap:7px;width:100%;color:inherit;text-decoration:none;cursor:pointer}
+.rbar h3 .rank-head{display:flex;align-items:center;gap:8px;width:100%;color:inherit;text-decoration:none;cursor:pointer}
 .rbar h3 .rank-head:hover{color:var(--primary)}
 .rbar h3 .rank-arrow{margin-left:auto;color:var(--faint)}
 .rbar h3 .rank-head:hover .rank-arrow{color:var(--primary)}
@@ -243,13 +235,22 @@ html.dark .card-fav.on{color:#e0b45c;border-color:#c9922f}
 .rbar h3 .bar-gh:hover{color:var(--primary)}
 .rbar h3 .rank-head:hover .bar-gh{color:var(--primary)}
 .rbar h3 .bar-gh svg{width:11px;height:11px;margin-left:3px;vertical-align:-1px}
+/* 星云导航 / QQ 交流群：与不吸顶时的药丸同一套几何（同列宽、同 8px 间距、同 45px 高度、同 16px 左内边距），
+   吸顶瞬间文字位置零位移；分隔线画在两格外侧的间隙里，不占格子宽度 */
+.rbar.rbar-pills{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:8px;padding:0;background:var(--surface)}
+.rbar.rbar-pills.on{box-shadow:inset 0 -1px 0 var(--border)}
+.rbar.rbar-pills .rpill{position:relative;min-width:0;display:flex;align-items:center;gap:8px;height:100%;padding:0 12px 0 16px;color:var(--text);font-size:12.5px;font-weight:600;text-decoration:none;white-space:nowrap;transition:color .14s}
+.rbar.rbar-pills .rpill+.rpill::before{content:'';position:absolute;left:-4.5px;top:11px;bottom:11px;width:1px;background:var(--border)}
+.rbar.rbar-pills .rpill>span{overflow:hidden;text-overflow:ellipsis}
+.rbar.rbar-pills .rpill:hover{color:var(--primary)}
+.rbar.rbar-pills .rpill>svg,.rbar.rbar-pills .rpill>img{width:18px;height:18px;flex:none}
 .rcard h3{font-size:13.5px;font-weight:700;margin-bottom:14px;display:flex;align-items:center;gap:8px}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);text-align:center}
 .stats div+div{border-left:1px solid var(--border)}
 .stats b{display:block;font-size:20px;color:var(--text);font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums}
 .stats span{display:block;font-size:11px;color:var(--faint);margin-top:3px}
 /* 排行榜标题整行可点击：右箭头替代文字，hover 整行高亮 */
-.rcard h3 .rank-head{display:flex;align-items:center;gap:7px;width:100%;color:inherit;text-decoration:none;cursor:pointer}
+.rcard h3 .rank-head{display:flex;align-items:center;gap:8px;width:100%;color:inherit;text-decoration:none;cursor:pointer}
 .rcard h3 .rank-head:hover{color:var(--primary)}
 .rcard h3 .rank-arrow{margin-left:auto;color:var(--faint);transition:color .15s ease}
 .rcard h3 .rank-head:hover .rank-arrow{color:var(--primary)}
@@ -279,11 +280,24 @@ html.dark .rank .st svg{color:#e0b45c}
 .sitelink .sitename{font-weight:600}
 .sitelink .site-ext{margin-left:auto;color:var(--faint)}
 .sitelink:hover,.sitelink:hover .site-ext{color:var(--primary)}
-/* 入口卡片：标题行与其它卡片一致，每行更舒展、行间细分隔线 */
-.tip-links{padding:16px}
-.tip-links .sitelink{gap:8px;padding:11px 0}
-.tip-links .sitelink+.sitelink{border-top:1px solid var(--border)}
-.tip-links .sitelink>img,.tip-links .sitelink>svg:not(.site-ext){width:18px;height:18px}   /* 与标题图标同宽，文字左边缘对齐 */
+/* 开源盲盒入口：整行可点，右侧「抽一个」按钮 */
+.blind-entry{padding:16px;box-shadow:var(--shadow)}
+.blind-head{display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none;margin-bottom:0}
+.blind-entry h3.blind-head{margin-bottom:0}
+.blind-head>svg{width:18px;height:18px;flex:none}
+.blind-name{font-size:13.5px;font-weight:700;transition:color .12s}
+.blind-head:hover .blind-name{color:var(--primary)}
+/* 右侧「抽一个」与吸顶条尾部保持完全一致：12px 弱化灰字 + 星形 */
+.blind-draw{margin-left:auto;display:inline-flex;align-items:center;gap:5px;padding:0;border:0;background:none;color:var(--faint);font:inherit;font-size:12px;font-weight:400;cursor:pointer;transition:color .12s}
+.blind-draw svg{width:12px;height:12px;flex:none;opacity:.75;transition:opacity .12s}
+.blind-head:hover .blind-draw{color:var(--primary)}
+.blind-head:hover .blind-draw svg{opacity:1}
+/* 星云导航 / QQ 交流群：小方块标签，图标左对齐与卡片标题一致 */
+.link-pills{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.link-pills .lpill{display:flex;align-items:center;gap:8px;height:45px;padding:0 12px 0 16px;border-radius:0;background:var(--surface);box-shadow:var(--shadow);color:var(--text);font-size:12.5px;font-weight:600;text-decoration:none;white-space:nowrap;min-width:0;transition:color .14s,box-shadow .14s}
+.link-pills .lpill>span{overflow:hidden;text-overflow:ellipsis}
+.link-pills .lpill:hover{color:var(--primary);box-shadow:var(--shadow-hover)}
+.link-pills .lpill>svg,.link-pills .lpill>img{width:18px;height:18px;flex:none}
 /* 标题左侧彩色图标 */
 .rcard h3 .tico,.rbar h3 .tico{width:18px;height:18px;flex:0 0 18px;display:block}
 
@@ -586,29 +600,47 @@ html.dark .rank .st svg{color:#e0b45c}
       <h3><a class="rank-head" id="rankMore" href="/stars" data-i18n-title="viewAll" data-i18n-aria="viewAll" title="查看更多" aria-label="查看更多"><svg class="tico" viewBox="0 0 20 20" aria-hidden="true"><path d="M6.3 2.6h7.4v4.3a3.7 3.7 0 0 1-7.4 0z" fill="#4d97ff"/><path d="M6.3 4.1H3.9v1.2a3.1 3.1 0 0 0 3 3.1M13.7 4.1h2.4v1.2a3.1 3.1 0 0 1-3 3.1" fill="none" stroke="#4d97ff" stroke-width="1.3" stroke-linecap="round"/><path d="M10 10.6v2.4" stroke="#1e6fe0" stroke-width="1.7" stroke-linecap="round"/><path d="M8.2 13h3.6l.6 3H7.6z" fill="#1e6fe0"/></svg><span data-i18n="starRank">排行榜</span><svg class="rank-arrow" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"/></svg></a></h3>
       <div class="rank" id="rank"></div>
     </div>
-    <div class="rcard tip-links" id="linkCard">
-      <h3><svg class="tico" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.6" y="2.6" width="6.2" height="6.2" rx="1.8" fill="#4d97ff"/><rect x="11.2" y="2.6" width="6.2" height="6.2" rx="1.8" fill="#9cc7ff"/><rect x="2.6" y="11.2" width="6.2" height="6.2" rx="1.8" fill="#9cc7ff"/><rect x="11.2" y="11.2" width="6.2" height="6.2" rx="1.8" fill="#1e6fe0"/></svg><span data-i18n="quickLinks">快捷入口</span></h3>
-      <a class="sitelink tool-link" id="toolBlind" href="#" role="button">
-        <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
-          <defs><linearGradient id="hgGiftBody" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff8a5c"/><stop offset="1" stop-color="#f05a2a"/></linearGradient><linearGradient id="hgGiftLid" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff9d73"/><stop offset="1" stop-color="#f76b3c"/></linearGradient></defs>
-          <path d="M10 5.6C7.9 5.6 5.6 4.9 5.6 3.3c0-.85.72-1.5 1.6-1.5 1.8 0 2.8 2.2 2.8 3.8z" fill="none" stroke="#d8451c" stroke-width="1.4" stroke-linejoin="round"/>
-          <path d="M10 5.6c2.1 0 4.4-.7 4.4-2.3 0-.85-.72-1.5-1.6-1.5-1.8 0-2.8 2.2-2.8 3.8z" fill="none" stroke="#d8451c" stroke-width="1.4" stroke-linejoin="round"/>
-          <rect x="2.9" y="8.9" width="14.2" height="8.7" rx="1.6" fill="url(#hgGiftBody)"/>
-          <rect x="1.7" y="5.6" width="16.6" height="3.4" rx="1.2" fill="url(#hgGiftLid)"/>
-          <rect x="8.7" y="5.6" width="2.6" height="12" fill="#fff4ee" opacity=".95"/>
+    <div class="rcard blind-entry" id="linkCard">
+      <h3 class="blind-head" id="toolBlind" role="button" tabindex="0" aria-haspopup="dialog" title="开源盲盒">
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <path d="M10 5.6C7.9 5.6 5.6 4.9 5.6 3.3c0-.85.72-1.5 1.6-1.5 1.8 0 2.8 2.2 2.8 3.8z" fill="none" stroke="#2f6ff0" stroke-width="1.5" stroke-linejoin="round"/>
+          <path d="M10 5.6c2.1 0 4.4-.7 4.4-2.3 0-.85-.72-1.5-1.6-1.5-1.8 0-2.8 2.2-2.8 3.8z" fill="none" stroke="#2f6ff0" stroke-width="1.5" stroke-linejoin="round"/>
+          <rect x="2.9" y="8.9" width="14.2" height="8.7" rx="1.8" fill="#3b7cf6"/>
+          <rect x="1.7" y="5.6" width="16.6" height="3.4" rx="1.3" fill="#8ab8ff"/>
+          <rect x="8.7" y="5.6" width="2.6" height="12" fill="#eef5ff" opacity=".95"/>
         </svg>
-        <span class="sitename" data-i18n="blindBox">开源盲盒</span>
-        <svg class="site-ext" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5"/></svg>
-      </a>
-      <a class="sitelink" href="https://www.xygalaxy.com/" target="_blank" rel="noopener">
-        <img src="https://www.xygalaxy.com/favicon.ico" data-i18n-alt="galaxy" alt="星云导航">
-        <span class="sitename" data-i18n="galaxy">星云导航</span>
-        <svg class="site-ext" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3H3v10h10v-3.5M9.5 2.5H13.5v4M13.5 2.5L7.5 8.5"/></svg>
-      </a>
+        <span class="blind-name" data-i18n="blindBox">开源盲盒</span>
+        <button class="blind-draw" id="blindDraw" type="button">
+          <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 1.6l1.5 3.9 3.9 1.5-3.9 1.5L8 12.4 6.5 8.5 2.6 7l3.9-1.5z"/></svg>
+          <span data-i18n="draw">抽一个</span>
+        </button>
+      </h3>
     </div>
     <div class="rcard" id="tipCard">
       <h3><svg class="tico" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.3a5 5 0 0 0-3 9.1c.4.3.7.8.8 1.3l.1.6h4.2l.1-.6c.1-.5.4-1 .8-1.3a5 5 0 0 0-3-9.1z" fill="#4d97ff"/><path d="M8.6 2.8a5 5 0 0 0-1.2 1.4 4.6 4.6 0 0 1 2.1 7.9c.1.3.2.6.2.9l.1.6h1.6l.1-.6c.1-.5.4-1 .8-1.3a5 5 0 0 0-3.7-8.9z" fill="#9cc7ff"/><rect x="8" y="14.2" width="4" height="1.6" rx=".8" fill="#1e6fe0"/><rect x="8.6" y="16.6" width="2.8" height="1.3" rx=".65" fill="#9cc7ff"/></svg><span data-i18n="tips">小贴士</span></h3>
       <div class="tips"><div class="tip-data" id="tipData">数据实时来自 HelloGitHub 官方仓库的月刊。</div></div>
+    </div>
+    <div class="link-pills" id="moreLinks">
+      <a class="lpill" href="https://www.xygalaxy.com/" target="_blank" rel="noopener" data-i18n-title="galaxy" title="星云导航">
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <defs><linearGradient id="hgNavStar" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7fb4ff"/><stop offset="1" stop-color="#2f6ff0"/></linearGradient></defs>
+          <circle cx="10" cy="10" r="8.4" fill="none" stroke="#b9d4ff" stroke-width="1.2"/>
+          <path d="M10 3.4l1.55 4.05 4.05 1.55-4.05 1.55L10 14.6 8.45 10.55 4.4 9l4.05-1.55z" fill="url(#hgNavStar)"/>
+        </svg>
+        <span data-i18n="galaxy">星云导航</span>
+      </a>
+      <a class="lpill" href="https://s1.imagehub.cc/images/2026/11/20/8fc95a2d3c454681e73ecc154042fe65.png" target="_blank" rel="noopener" data-i18n-title="qqFull" title="QQ 交流群">
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <ellipse cx="10" cy="9.1" rx="4.7" ry="5.9" fill="#12b7f5"/>
+          <path d="M7.2 4.6c.5-.9 1.3-1.4 2.3-1.4l.55.02c1 .05 1.75.6 2.2 1.4" fill="none" stroke="#0d94cc" stroke-width="1.1" stroke-linecap="round"/>
+          <ellipse cx="10" cy="11.2" rx="2.9" ry="3.4" fill="#fff"/>
+          <circle cx="8.2" cy="7.6" r="1.25" fill="#fff"/><circle cx="11.8" cy="7.6" r="1.25" fill="#fff"/>
+          <circle cx="8.3" cy="7.7" r=".62" fill="#1b1b1b"/><circle cx="11.7" cy="7.7" r=".62" fill="#1b1b1b"/>
+          <path d="M8.9 8.8h2.2l-1.1 1.1z" fill="#f7a01c"/>
+          <ellipse cx="6.9" cy="14" rx="1.8" ry=".9" fill="#f7a01c"/><ellipse cx="13.1" cy="14" rx="1.8" ry=".9" fill="#f7a01c"/>
+        </svg>
+        <span data-i18n="qq">QQ 交流群</span>
+      </a>
     </div>
   </aside>
 </div>
@@ -1023,7 +1055,7 @@ const I18N={
   more:'下滑自动加载（还有 {n} 个）', moreAll:'已显示全部 {n} 个项目',
   overview:'数据概览', projects:'个项目', issues:'期月刊', categories:'个分类',
   tips:'小贴士', galaxy:'星云导航', starRank:'排行榜', viewAll:'查看更多', quickLinks:'快捷入口',
-  blindBox:'开源盲盒', myFav:'我的收藏', favSearch:'搜索收藏', catMap:'分类星图',
+  blindBox:'开源盲盒', qq:'QQ 交流群', qqFull:'QQ 交流群', myFav:'我的收藏', favSearch:'搜索收藏', catMap:'分类星图',
   blindHint:'从 {n} 个项目里随机抽一个，连续抽不重复',
   blindLead:'点击下方按钮，看看今天挖到什么宝', blindFound:'为你抽到',
   draw:'抽一个', again:'换一个', lowStar:'只抽低星宝藏（<1000）', lowStarCheck:'只抽低星宝藏', allRange:'全部项目',
@@ -1055,7 +1087,7 @@ const I18N={
   more:'Scroll to load more ({n} left)', moreAll:'All {n} projects shown',
   overview:'Overview', projects:'projects', issues:'issues', categories:'categories',
   tips:'Tips', galaxy:'Xingyun Nav', starRank:'Leaderboard', viewAll:'View all', quickLinks:'Quick links',
-  blindBox:'Mystery box', myFav:'My favorites', favSearch:'Search favorites', catMap:'Category map',
+  blindBox:'Mystery box', qq:'QQ group', qqFull:'QQ group', myFav:'My favorites', favSearch:'Search favorites', catMap:'Category map',
   blindHint:'Draw one at random from {n} projects, no repeats',
   blindLead:'Tap the button to see what gem you find', blindFound:'You found',
   draw:'Draw one', again:'Another', lowStar:'Hidden gems only (<1000 stars)', lowStarCheck:'Low-star only', allRange:'All projects',
@@ -1076,38 +1108,6 @@ const I18N={
 const CAT_EN={'其它':'Others','开源书籍':'Books','人工智能':'AI','JavaScript 项目':'JavaScript','Python 项目':'Python','Go 项目':'Go','Java 项目':'Java','C++ 项目':'C++','C 项目':'C','C# 项目':'C#','Swift 项目':'Swift','Rust 项目':'Rust','Kotlin 项目':'Kotlin','CSS 项目':'CSS','PHP 项目':'PHP','Objective-C 项目':'Objective-C','Ruby 项目':'Ruby','Skills':'Skills'};
 let lang=localStorage.getItem('hg-lang')||'zh';
 function t(k,vars){const d=I18N[lang]||I18N.zh;let s=Object.prototype.hasOwnProperty.call(d,k)?d[k]:k;if(vars)for(const p in vars)s=s.replace('{'+p+'}',vars[p]);return s}
-/* 分类图标：语言类用品牌色字母徽标，概念类用线性图标 */
-const CAT_BADGE={
-  'JavaScript':['JS','#c99400'],'Python':['Py','#3a7bb8'],'Go':['Go','#0b9fc0'],
-  'Java':['Ja','#d2691e'],'C++':['C+','#00599c'],'C':['C','#5b6bb8'],'C#':['C#','#7c3a9d'],
-  'Swift':['Sw','#f05138'],'Rust':['Rs','#b7410e'],'Kotlin':['Kt','#7f52ff'],
-  'CSS':['CS','#2d6cdf'],'PHP':['Ph','#6a76b4'],'Objective-C':['OC','#3b82f6'],'Ruby':['Rb','#cc342d']
-};
-const CAT_GLYPH={
-  '其它':'<circle cx="3.9" cy="8" r="1.15" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r="1.15" fill="currentColor" stroke="none"/><circle cx="12.1" cy="8" r="1.15" fill="currentColor" stroke="none"/>',
-  '人工智能':'<path d="M8 2.4l1.25 3.05L12.3 6.7 9.25 7.95 8 11l-1.25-3.05L3.7 6.7l3.05-1.25z"/><path d="M12.5 10.7l.55 1.35 1.35.55-1.35.55-.55 1.35-.55-1.35-1.35-.55 1.35-.55z"/>',
-  '开源书籍':'<path d="M8 4.5C7.05 3.62 5.65 3.2 3.4 3.2v8.2c2.25 0 3.65.42 4.6 1.3.95-.88 2.35-1.3 4.6-1.3V3.2c-2.25 0-3.65.42-4.6 1.3z"/><path d="M8 4.5v8.2"/>',
-  'Skills':'<path d="M9.1 2.2L3.7 9.1h3.2l-.8 4.7L11.5 7H8.3z"/>'
-};
-const CAT_GRID='<rect x="2.4" y="2.4" width="4.7" height="4.7" rx="1.2"/><rect x="8.9" y="2.4" width="4.7" height="4.7" rx="1.2"/><rect x="2.4" y="8.9" width="4.7" height="4.7" rx="1.2"/><rect x="8.9" y="8.9" width="4.7" height="4.7" rx="1.2"/>';
-function catIcon(c){
-  const key=(c||'').replace(/\s*项目$/,'').trim();
-  let inner;
-  if(!c){
-    inner=CAT_GRID;
-  }else if(CAT_BADGE[key]){
-    const b=CAT_BADGE[key], txt=b[0];
-    const fs=txt.length>1?8.8:10.2, bl=txt.length>1?11.0:11.5;
-    inner='<rect class="bd" x="0" y="0" width="16" height="16" rx="4.6" stroke="none"/>'
-      +'<text class="tx" x="8" y="'+bl+'" text-anchor="middle" stroke="none" font-size="'+fs
-      +'" font-weight="700" font-family="ui-sans-serif,-apple-system,\'Segoe UI\',Roboto,sans-serif" letter-spacing="-.2">'+esc(txt)+'</text>';
-  }else{
-    inner=CAT_GLYPH[c]||'<path d="M5.7 5.4L3.4 8l2.3 2.6M10.3 5.4L12.6 8l-2.3 2.6"/>';
-  }
-  const brand=CAT_BADGE[key]?CAT_BADGE[key][1]:'';
-  return '<span class="cat-ico"'+(brand?' style="--brand:'+brand+'"':'')
-    +'><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'+inner+'</svg></span>';
-}
 function catName(c){return lang==='en'?(CAT_EN[c]||c):c}
 let MAXI = 0, CATS = [], COUNTS = {};
 let cat='', issue='', jump=0, curIssue=0, q='', limit=50, view=[], sortBy='default';
@@ -1257,8 +1257,8 @@ function restoreView(){
 }
 function initFilters(){
   const mc=$('mapCount'); if(mc)mc.textContent=CATS.length;
-  $('cats').innerHTML='<a data-cat="" class="on">'+catIcon('')+t('allCats')+' <span class="count">'+DATA.length+'</span></a>'
-    +CATS.map(c=>'<a data-cat="'+esc(c)+'">'+catIcon(c)+'<span>'+esc(catName(c))+'</span><span class="count">'+COUNTS[c]+'</span></a>').join('');
+  $('cats').innerHTML='<a data-cat="" class="on">'+t('allCats')+' <span class="count">'+DATA.length+'</span></a>'
+    +CATS.map(c=>'<a data-cat="'+esc(c)+'"><span>'+esc(catName(c))+'</span><span class="count">'+COUNTS[c]+'</span></a>').join('');
   $('issues').innerHTML='<a data-issue="" class="ichip on">'+t('allIssues')+'</a>'
     +'<a data-cal class="ichip i-open" data-i18n-title="calTitle" title="'+esc(t('calTitle'))+'">'+ICON_CAL+'<span>'+t('calOpen')+'</span></a>';
   syncChips();
@@ -1536,6 +1536,11 @@ const rightBars=rightCards.map(c=>{
   document.body.appendChild(b);
   return b;
 });
+/* 底部两个药丸（星云导航 / QQ 交流群）也吸顶，排在四张卡片标题之后 */
+const moreLinks=document.getElementById('moreLinks');
+const pillsBar=document.createElement('div');
+pillsBar.className='rbar rbar-pills';
+document.body.appendChild(pillsBar);
 function syncBars(){   /* 把标题内容复制到吸顶条里（切换语言后要重来一次） */
   rightCards.forEach((c,i)=>{
     const h3=c.querySelector(':scope>h3');
@@ -1551,13 +1556,14 @@ function syncBars(){   /* 把标题内容复制到吸顶条里（切换语言后
     if(tag==='ovCard'){   /* 数据概览：右侧显示全部项目个数 */
       const n=(document.getElementById('s1')||{}).textContent||'0';
       clone.insertAdjacentHTML('beforeend','<span class="bar-extra bar-num"><span data-bar="ov">'+n+'</span><small data-i18n="projects">个项目</small></span>');
-    }else if(tag==='linkCard'){   /* 快捷入口：整行可点击打开盲盒（跟排行榜 rank-head 一致），右侧显示礼盒+开源盲盒 */
-      const icon=clone.querySelector('.tico')?clone.querySelector('.tico').outerHTML:'';
-      const label=clone.querySelector('span[data-i18n="quickLinks"]')?clone.querySelector('span[data-i18n="quickLinks"]').outerHTML:'快捷入口';
-      clone.innerHTML='<a class="rank-head" href="#" data-bar="blind">'+icon+label
+    }else if(tag==='linkCard'){   /* 开源盲盒：整行可点打开弹窗，右侧显示「抽一个」 */
+      const GIFT='<path d="M10 5.6C7.9 5.6 5.6 4.9 5.6 3.3c0-.85.72-1.5 1.6-1.5 1.8 0 2.8 2.2 2.8 3.8z" fill="none" stroke="#2f6ff0" stroke-width="1.5" stroke-linejoin="round"/><path d="M10 5.6c2.1 0 4.4-.7 4.4-2.3 0-.85-.72-1.5-1.6-1.5-1.8 0-2.8 2.2-2.8 3.8z" fill="none" stroke="#2f6ff0" stroke-width="1.5" stroke-linejoin="round"/><rect x="2.9" y="8.9" width="14.2" height="8.7" rx="1.8" fill="#3b7cf6"/><rect x="1.7" y="5.6" width="16.6" height="3.4" rx="1.3" fill="#8ab8ff"/><rect x="8.7" y="5.6" width="2.6" height="12" fill="#eef5ff" opacity=".95"/>';
+      clone.innerHTML='<a class="rank-head" href="#" data-bar="blind">'
+        +'<svg class="tico" viewBox="0 0 20 20" aria-hidden="true">'+GIFT+'</svg>'
+        +'<span data-i18n="blindBox">开源盲盒</span>'
         +'<span class="bar-extra bar-blind-tail">'
-        +'<svg class="bar-gift" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 5.6C7.9 5.6 5.6 4.9 5.6 3.3c0-.85.72-1.5 1.6-1.5 1.8 0 2.8 2.2 2.8 3.8z" fill="none" stroke="#d8451c" stroke-width="1.5" stroke-linejoin="round"/><path d="M10 5.6c2.1 0 4.4-.7 4.4-2.3 0-.85-.72-1.5-1.6-1.5-1.8 0-2.8 2.2-2.8 3.8z" fill="none" stroke="#d8451c" stroke-width="1.5" stroke-linejoin="round"/><rect x="2.9" y="8.9" width="14.2" height="8.7" rx="1.6" fill="#f05a2a"/><rect x="1.7" y="5.6" width="16.6" height="3.4" rx="1.2" fill="#ff8a5c"/><rect x="8.7" y="5.6" width="2.6" height="12" fill="#fff4ee" opacity=".95"/></svg>'
-        +'<span data-i18n="blindBox">开源盲盒</span></span></a>';
+        +'<svg class="bar-gift" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 1.6l1.5 3.9 3.9 1.5-3.9 1.5L8 12.4 6.5 8.5 2.6 7l3.9-1.5z"/></svg>'
+        +'<span data-i18n="draw">抽一个</span></span></a>';
     }else if(tag==='tipCard'){   /* 小贴士：整行可点击跳转 HelloGitHub，右侧显示 HelloGitHub 链接 */
       const icon=clone.querySelector('.tico')?clone.querySelector('.tico').outerHTML:'';
       const label=clone.querySelector('span[data-i18n="tips"]')?clone.querySelector('span[data-i18n="tips"]').outerHTML:'小贴士';
@@ -1566,6 +1572,13 @@ function syncBars(){   /* 把标题内容复制到吸顶条里（切换语言后
     }
     /* rankCard 保持原样：右侧 rank-arrow 已是排行榜页入口 */
   });
+  /* 语言切换后重建吸顶用的药丸：直接克隆当前语言的实际节点，保持图标与文案一致 */
+  if(moreLinks){
+    pillsBar.innerHTML=[].slice.call(moreLinks.querySelectorAll('.lpill')).map(function(a){
+      var c=a.cloneNode(true); c.className='rpill'; c.removeAttribute('id');
+      return c.outerHTML;
+    }).join('');
+  }
 }
 syncBars();
 function updateRightStack(){
@@ -1583,10 +1596,11 @@ function updateRightStack(){
   const h3=rightCards[0].querySelector(':scope>h3');
   const h3Rect=h3?h3.getBoundingClientRect():null;
   const hTop=h3Rect?h3Rect.top-firstRect.top:16;
-  const padTop=12;                                                      /* 条内上内边距：上下留白均分，文字垂直居中 */
+  const padTop=12;                                                      /* 条内上内边距：与 .rcard 的 12px 竖直内边距同一口径 */
   const titleH=h3Rect?Math.round(h3Rect.height):21;
   const band=padTop*2+titleH;                                           /* 一条的高度 */
   const tops=rightCards.map(c=>c.getBoundingClientRect().top);          /* 各卡片当前在视口的位置 */
+  const pillsRect=moreLinks?moreLinks.getBoundingClientRect():null;     /* 底部两个药丸的位置 */
   const x=Math.round(colRect.left), w=Math.round(colRect.width);
   rightBars.forEach((b,i)=>{
     const pin=base+i*band;
@@ -1604,6 +1618,21 @@ function updateRightStack(){
     if(b.classList.contains('on')!==on)b.classList.toggle('on',on);
     if(b.dataset.on!==String(show)){b.dataset.on=String(show);b.style.display=show?'flex':'none'}
   });
+  /* 第五条：星云导航 / QQ 交流群，紧接在四张卡片标题之后，同样贴顶不再滚走 */
+  if(pillsRect){
+    const pH=band;                                  /* 与前四条同高，视觉上是同一组行 */
+    const pinP=base+rightCards.length*band;
+    const trackP=Math.round(pillsRect.top);         /* 未吸顶时贴住真实药丸上沿 */
+    const onP=show&&trackP<=pinP+0.5;
+    const yP=Math.round(onP?pinP:trackP);
+    if(pillsBar._h!==pH){pillsBar.style.height=pH+'px';pillsBar._h=pH}
+    if(pillsBar._w!==w){pillsBar.style.width=w+'px';pillsBar._w=w}
+    if(pillsBar._y!==yP||pillsBar._x!==x){
+      pillsBar.style.transform='translate3d('+x+'px,'+yP+'px,0)'; pillsBar._y=yP; pillsBar._x=x;
+    }
+    if(pillsBar.classList.contains('on')!==onP)pillsBar.classList.toggle('on',onP);
+    if(pillsBar.dataset.on!==String(show)){pillsBar.dataset.on=String(show);pillsBar.style.display=show?'grid':'none'}
+  }
 }
 window.addEventListener('resize',updateRightStack);
 function tick(){
@@ -1631,6 +1660,13 @@ window.addEventListener('scroll',()=>{
   }
 });
 window.addEventListener('pageshow',()=>{ref=window.scrollY;hidTop=false;setTarget(0)});   /* 返回/前进（含 bfcache）恢复时重置：顶栏显示、基准点取当前位置 */
+/* 刷新（F5 / Ctrl+R / 地址栏回车重新加载）一律回到顶部；返回/前进仍保留浏览器自身的位置记忆 */
+window.addEventListener('load',()=>{
+  try{
+    const nav=performance.getEntriesByType('navigation')[0];
+    if(nav&&nav.type==='reload'){window.scrollTo(0,0);ref=0;hidTop=false;setTarget(0)}
+  }catch(e){}
+});
 applyVars();
 updateRightStack();
 $('totop').addEventListener('click',()=>progScroll(0));
@@ -1706,13 +1742,15 @@ function blindHtml(){
     +'<button class="draw-btn" id="boxDraw">'+STAR_SVG+t('draw')+'</button>'
     +'</div></div>';
 }
-function openBlind(){
+function openBlind(auto){
   const low=t('lowStar');
   const extra='<label class="sub-check" id="toolSubExtra" title="'+esc(low)+'">'
     +'<input type="checkbox" id="boxLow"'+(boxLowStar?' checked':'')+'><span>'+t('lowStarCheck')+'</span></label>';
   openTool(t('blindBox'),t('blindHint',{n:DATA.length}),blindHtml(),extra,'blind-modal');
   $('boxDraw').addEventListener('click',drawBox);
   $('boxLow').addEventListener('change',e=>{boxLowStar=e.target.checked;});
+  /* 从「抽一个」进来：弹窗打开后自动开抽 */
+  if(auto)setTimeout(drawBox,150);
 }
 function drawBox(){
   let pool=DATA.filter(r=>!boxLowStar||((GH_STATS[rowKey(r)]||[0])[0]<1000));
@@ -1861,8 +1899,15 @@ function openMap(){
 }
 function isDark(){return document.documentElement.classList.contains('dark')}
 
-/* 入口绑定 */
-$('toolBlind').addEventListener('click',e=>{e.preventDefault();openBlind()});
+/* 入口绑定：整行打开盲盒弹窗，「抽一个」打开后直接开抽 */
+$('toolBlind').addEventListener('click',e=>{
+  if(e.target.closest('#blindDraw'))return;   /* 按钮有自己的处理 */
+  openBlind();
+});
+$('toolBlind').addEventListener('keydown',e=>{
+  if(e.key==='Enter'||e.key===' '){e.preventDefault();openBlind();}
+});
+$('blindDraw').addEventListener('click',e=>{e.preventDefault();e.stopPropagation();openBlind(true);});
 $('toolMap').addEventListener('click',e=>{e.preventDefault();openMap()});
 /* 吸顶条里快捷入口整行可点击打开盲盒（动态克隆内容，用事件委托） */
 document.addEventListener('click',e=>{
@@ -1884,6 +1929,5 @@ document.addEventListener('click',e=>{
 
 initTheme();boot();
 </script>
-
 </body>
 </html>
