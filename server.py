@@ -910,7 +910,11 @@ def cron_syntax_ok(expr):
     return True
 
 
+_cfg_seeded = False
+
+
 def load_admin_cfg():
+    global _cfg_seeded
     cfg = dict(DEFAULT_ADMIN_CFG)
     try:
         with open(ADMIN_CFG_FILE, encoding='utf-8') as f:
@@ -929,6 +933,15 @@ def load_admin_cfg():
         for k in ('mdCron', 'statsCron', 'sitesCron', 'trendingCron'):
             if not cron_syntax_ok(cfg.get(k)):
                 cfg[k] = DEFAULT_ADMIN_CFG[k]
+    except FileNotFoundError:
+        # 首次部署 / 换了新 data 卷时配置文件还不存在：这是正常状态，静默用默认值，
+        # 并落盘一份，避免调度器每 20 秒轮询都打一条「读取失败」告警。
+        if not _cfg_seeded:
+            _cfg_seeded = True
+            try:
+                save_admin_cfg(cfg)
+            except Exception:
+                pass          # data 卷只读时不落盘，也不影响用默认值继续跑
     except Exception as e:
         try:
             log('读取调度配置失败，本次使用默认值: %r' % (e,))
