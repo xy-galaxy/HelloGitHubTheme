@@ -23,4 +23,21 @@
   }
 
   window.HGTheme = { icon: icon, sync: sync };
+
+  /* 窄屏占位文案：390px 下搜索框可用宽度只剩约 100px，长占位会被截成「搜索项目名、简」。
+     带 data-ph-short 的输入框在窄屏自动换成短文案；首页有自己的 i18n 逻辑，不加该属性即可。 */
+  (function () {
+    var mq = window.matchMedia('(max-width:560px)');
+    function syncPh() {
+      var list = document.querySelectorAll('[data-ph-short]');
+      for (var i = 0; i < list.length; i++) {
+        var el = list[i];
+        if (!el.getAttribute('data-ph-long')) el.setAttribute('data-ph-long', el.placeholder);
+        el.placeholder = mq.matches ? el.getAttribute('data-ph-short') : el.getAttribute('data-ph-long');
+      }
+    }
+    if (mq.addEventListener) mq.addEventListener('change', syncPh);
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', syncPh);
+    else syncPh();
+  })();
 })();

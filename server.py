@@ -1727,6 +1727,8 @@ def _stars_ui(lang):
         'lang': 'Switch language' if is_en else '切换语言',
         'langShort': '中' if is_en else 'EN',
         'search': 'Search name, description or link…' if is_en else '搜索项目名、简介、链接…',
+        # 窄屏用短文案：390px 下搜索框仅剩约 100px，长占位会被截断
+        'searchShort': 'Search' if is_en else '搜索项目',
         'clear': 'Clear' if is_en else '清除',
         'added': 'Added' if is_en else '收录时间',
         'all': 'All time' if is_en else '不限',
@@ -1824,7 +1826,7 @@ def _stars_cards_html(rows, is_en, T, IC, start=1):
             if c.get('seq'):
                 md_url += '#p-%d' % c['seq']
             issue_html = ('<a href="' + md_url + '" target="_blank" rel="noopener">'
-                          + (T['issueN'] % n) + '</a><span>' + ym + '</span>'
+                          + (T['issueN'] % n) + '</a><span class="meta-ym">' + ym + '</span>'
                           '<a class="meta-detail" href="' + md_url + '" target="_blank" rel="noopener" title="'
                           + html.escape(name, quote=True) + '">' + eye_icon + T['detail'] + '</a>')
         else:
@@ -2040,6 +2042,9 @@ html.dark .meta .stat.grow{color:#5aa6ff}
 @media (max-width:1120px){.sort-btn .lb{display:none}}
 /* 窄屏（手机）才允许换行，宽屏保持单行 */
 @media (max-width:900px){.bar{flex-wrap:wrap}}
+/* 360px 及以下「收录 … · 当前 N 条」会被挤到独立一行，margin-left:auto 会把它顶到最右、
+   和下一行靠左的控件错开。这一段改成左对齐，让 tab / 统计 / 控件依次左起排列。 */
+@media (max-width:380px){.bar .result{margin-left:0}}
 html.hd .bar{top:0}
 .seg{display:inline-flex;gap:8px;flex:none}
 .seg button{height:30px;padding:0 13px;border:1px solid var(--border);background:var(--surface);color:var(--muted);
@@ -2167,9 +2172,34 @@ html.dark .card-fav.on{color:var(--gold);border-color:var(--gold)}
   .tagline{display:none}
   .detail{-webkit-line-clamp:2}
 }
+/* 手机竖屏：序号/缩略图只占头行，简介与元信息拉通整卡宽度（与首页卡片同一套版式）。
+   原先简介挤在缩略图右侧的窄列里，390px 下每行只有十几字，星数还会被挤到单独一行右对齐。 */
+@media(max-width:600px){
+  .card{display:grid;grid-template-columns:auto 58px minmax(0,1fr);column-gap:10px;row-gap:0;
+        align-items:start;padding:12px 13px 13px}
+  .rk{grid-column:1;grid-row:1}
+  .card>.thumb{grid-column:2;grid-row:1;width:58px;height:58px;flex-basis:58px}
+  .card>.body{display:contents}
+  .line1{grid-column:3;grid-row:1;padding-right:26px}
+  .detail{grid-column:1/-1;grid-row:2;margin-top:8px}
+  .meta{grid-column:1/-1;grid-row:3;margin-top:8px}
+  .meta .stats{margin-left:0}
+  .card-fav{position:absolute;top:10px;right:10px;margin-left:0}
+  /* 元信息精简：移动端不显示「2026.11」 */
+  .meta .meta-ym{display:none}
+}
+/* 移动端榜单条也做减法：隐藏「收录 … · 当前 N 条」与「GitHub 全网趋势 · 日榜 · 更新于 …」，
+   只留 tab 与两个筛选控件，避免三四行文字把首屏吃掉。 */
+@media(max-width:600px){
+  .bar{padding:10px 12px;gap:8px}
+  .bar .result,.bar .tr-info{display:none}
+}
+@media(min-width:481px) and (max-width:600px){
+  .bar .dsel:first-of-type{margin-left:auto}
+}
 /* 小屏再收一档：保证长仓库名 + 分类标签 + 收藏按钮都能留在视口内 */
 @media(max-width:480px){
-  .card{padding:12px 11px;gap:10px}
+  .card{padding:12px 11px;column-gap:10px;row-gap:0}
   .rk{flex-basis:16px;width:16px;font-size:12.5px}
   .thumb{width:58px;height:58px;flex-basis:58px}
   .name{font-size:14px}
@@ -2705,7 +2735,7 @@ html.dark .card-fav.on{color:var(--gold);border-color:var(--gold)}
             '<span class="logo-text"><h1>HelloGitHub</h1><span>' + T['logoSub'] + '</span></span></a>'
             '<div class="topsearch" role="search">'
             '<svg viewBox="0 0 16 16" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="6.8" cy="6.8" r="4.6"/><path d="M10.2 10.2L14 14"/></svg>'
-            '<input id="q" type="text" placeholder="' + T['search'] + '" aria-label="' + T['search'] + '" autocomplete="off">'
+            '<input id="q" type="text" placeholder="' + T['search'] + '" data-ph-short="' + T['searchShort'] + '" aria-label="' + T['search'] + '" autocomplete="off">'
             '<button class="clear-btn" id="clearQ" title="' + T['clear'] + '" aria-label="' + T['clear'] + '">'
             '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>'
             '<span class="kbd">/</span></div>'

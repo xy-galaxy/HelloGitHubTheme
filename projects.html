@@ -230,6 +230,30 @@ html.dark .card-fav.on{color:var(--gold);border-color:var(--gold)}
   .totop{right:14px;width:38px;height:38px}
   .totop{bottom:18px}
 }
+/* 手机竖屏：缩略图只占头行，简介与元信息拉通整卡宽度。
+   原先是「缩略图 | 右侧窄列」两栏并排，390px 下正文只剩 264px，
+   简介被挤成十几字一行；收藏按钮还会被 tagline 挤到标题行之外，单独浮在卡片中部。 */
+@media(max-width:600px){
+  .card{display:grid;grid-template-columns:64px minmax(0,1fr);column-gap:12px;row-gap:0;
+        align-items:start;position:relative;padding:12px 13px 13px}
+  .card>.body{display:contents}         /* 让 line1 / detail / meta 直接参与卡片的网格布局 */
+  .card>.thumb{grid-column:1;grid-row:1}
+  .card .line1{grid-column:2;grid-row:1;padding-right:28px}
+  .card .detail{grid-column:1/-1;grid-row:2;margin-top:8px}
+  .card .meta{grid-column:1/-1;grid-row:3;margin-top:8px;gap:8px 10px}
+  .card-fav{position:absolute;top:10px;right:10px;margin-left:0}   /* 右上角浮标，不再参与标题行换行 */
+  .card .meta .stats{margin-left:0}     /* 星数/fork 跟随内容流动，避免单独一行右对齐留大片空白 */
+  /* 元信息精简：移动端不显示「2026.11」，期数已经能定位到月刊 */
+  .meta .meta-ym{display:none}
+  /* 筛选栏压成一行：只留「全部期数 / 往期月刊」+ 右侧排序。
+     期数输入框与「本期 N 个 · 已显示 N」在手机上信息量低、又占掉一整行，一并隐藏。 */
+  .center-head{flex-wrap:nowrap;gap:8px}
+  .issue-bar{flex:1 1 auto;flex-basis:auto;flex-wrap:nowrap;gap:8px;min-width:0}
+  .issue-chips{flex-wrap:nowrap}
+  .issue-bar .jump-mini{display:none}
+  .center-head .result{display:none}
+  .sort-mini{margin-left:auto;flex:0 0 auto}
+}
 @media(max-width:480px){
   .issue-chips{gap:5px}
   .ichip{padding:0 9px;font-size:11.5px}
@@ -792,7 +816,7 @@ const SORT_ICONS={
 };
 const I18N={
  zh:{
-  subtitle:'开源项目清单', search:'搜索项目名、简介、链接…', clear:'清除搜索', repo:'GitHub',
+  subtitle:'开源项目清单', search:'搜索项目名、简介、链接…', searchShort:'搜索项目', clear:'清除搜索', repo:'GitHub',
   theme:'切换主题', lang:'切换语言', cats:'项目分类', allCats:'全部项目',
   allIssues:'全部期数', calOpen:'往期月刊',
   calTitle:'往期月刊', calSub:'按月份查看',
@@ -824,7 +848,7 @@ const I18N={
   justNow:'刚刚', minAgo:' 分钟前', today:'今天', rows:'个项目'
  },
  en:{
-  subtitle:'Open Source Index', search:'Search name, description or link…', clear:'Clear search', repo:'GitHub',
+  subtitle:'Open Source Index', search:'Search name, description or link…', searchShort:'Search', clear:'Clear search', repo:'GitHub',
   theme:'Toggle theme', lang:'Switch language', cats:'Categories', allCats:'All projects',
   allIssues:'All issues', calOpen:'Past issues',
   calTitle:'Past issues', calSub:'Browse by month',
@@ -1233,7 +1257,7 @@ function render(){
       +(detail?'<div class="detail" title="'+esc(dsc)+'">'+linkify(detail)+'</div>':'')
       +'<div class="meta"><span>#'+r[2]+by+'</span>'
       +'<a href="#" data-jump="'+issueN+'" title="'+jTitle+'">'+t('issueMeta',{n:r[0]})+'</a>'
-      +'<a href="#" data-jump="'+issueN+'" title="'+jTitle+'">'+ym+'</a>'
+      +'<a class="meta-ym" href="#" data-jump="'+issueN+'" title="'+jTitle+'">'+ym+'</a>'
       +'<a href="/md?issue='+issueN+'&lang='+(lang==='en'?'en':'zh')+'#p-'+r[2]+'" target="_blank" rel="noopener" title="'+t('detail')+' · '+t('issueMeta',{n:issueN})+' · '+esc(nm)+'" class="meta-detail">'
       +'<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M1.6 8S3.8 3.6 8 3.6 14.4 8 14.4 8 12.2 12.4 8 12.4 1.6 8 1.6 8z"/><circle cx="8" cy="8" r="2"/></svg>'+t('detail')+'</a>'
       +site+stats+'</div></div></div>';
@@ -1241,10 +1265,19 @@ function render(){
   $('more').disabled=items.length>=view.length;
   $('more').textContent=items.length>=view.length?t('moreAll',{n:view.length}):t('more',{n:view.length-items.length});
 }
+/* 窄屏断点：顶部搜索框在 390px 只剩 ~100px 可用宽度，完整占位文案会被截成「搜索项目名、简」，
+   所以窄屏换成短文案；卡片版式用的也是同一个 560px 断点，两者保持同步。 */
+const MQ_NARROW=window.matchMedia('(max-width:560px)');
+function syncSearchPh(){
+  const el=$('q');if(!el)return;
+  el.placeholder=(MQ_NARROW.matches&&I18N[lang].searchShort)?t('searchShort'):t('search');
+}
+if(MQ_NARROW.addEventListener)MQ_NARROW.addEventListener('change',syncSearchPh);
 function applyLang(){
   document.documentElement.lang=lang==='en'?'en':'zh-CN';
   document.querySelectorAll('[data-i18n]').forEach(el=>el.textContent=t(el.dataset.i18n));
   document.querySelectorAll('[data-i18n-ph]').forEach(el=>el.placeholder=t(el.dataset.i18nPh));
+  syncSearchPh();
   document.querySelectorAll('[data-i18n-title]').forEach(el=>el.title=t(el.dataset.i18nTitle));
   document.querySelectorAll('[data-i18n-aria]').forEach(el=>el.setAttribute('aria-label',t(el.dataset.i18nAria)));
   document.querySelectorAll('[data-i18n-alt]').forEach(el=>el.setAttribute('alt',t(el.dataset.i18nAlt)));

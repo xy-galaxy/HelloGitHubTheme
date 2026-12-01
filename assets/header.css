@@ -88,6 +88,22 @@ html.hd .topbar{transform:translateY(-100%)}
   .doc-title span{display:none}
 }
 @media(max-width:480px){
+  /* 390px 下按钮各占 34px + 9px 间距，搜索框只剩 157px，占位文字「搜索项目名、简介」被截成「搜索项目名、简」。
+     按钮收到 32px、间距收到 6px，搜索框回到 170px，占位文字可完整显示。 */
+  .topbar-inner{gap:7px}
   .topsearch input{padding:0 34px 0 32px;font-size:12.5px}
-  .topactions{gap:7px}
+  .topactions{gap:6px}
+  .btn-ghost{width:32px;height:32px}
+  .tbtn.icon-only{width:32px;height:32px}
+  .tbtn.lang-btn{height:32px;padding:0 9px}
+}
+/* 320px 级小屏再收一档，否则搜索框只剩 ~30px 可用宽度，占位文字与输入内容都放不下 */
+@media(max-width:340px){
+  .topbar-inner{padding:0 10px;gap:6px}
+  .logo-mark{width:28px;height:28px;font-size:15px}
+  .topsearch input{padding:0 28px 0 28px;font-size:12px}
+  .topsearch>svg{left:9px}
+  .topactions{gap:5px}
+  .btn-ghost,.tbtn.icon-only{width:30px;height:30px}
+  .tbtn.lang-btn{padding:0 8px;font-size:11.5px}
 }
