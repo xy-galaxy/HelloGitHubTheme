@@ -64,7 +64,7 @@ A browser for the HelloGitHub monthly issues: a **zero-dependency** single-file 
 │   └── fav-widget.css         # Favorites widget styles
 ├── Dockerfile                 # Docker image (installs Pillow / curl)
 ├── docker-compose.yml         # Compose: ports / volumes / env vars / healthcheck
-├── 启动服务.bat / 停止服务.bat  # Windows start/stop scripts (auto-detect Python, 127.0.0.1:8080)
+├── start-server.bat / stop-server.bat  # Windows start/stop scripts (auto-detect Python, 127.0.0.1:8888)
 ├── scripts/
 │   ├── fetch_offline.py       # Incremental markdown sync, builds data/offline.js (jsdelivr mirror first)
 │   ├── update_gh_stats.py     # Full Star/Forks fetch (curl subprocess); writes projects.html and data/gh_stats.json
@@ -99,7 +99,7 @@ Repositories (mirrored; use Gitee for servers in mainland China):
 
 ### Windows
 
-Double-click `启动服务.bat` (listens on 127.0.0.1:8080); `停止服务.bat` stops it.
+Double-click `start-server.bat` (listens on 127.0.0.1:8888); `stop-server.bat` stops it.
 
 The start script locates a working Python automatically (tries `py -3`, `python.exe` on PATH, then WorkBuddy's bundled Python, skipping the Microsoft Store `WindowsApps` stub) and prints install guidance if none is found.
 
@@ -111,7 +111,7 @@ git clone https://gitee.com/onlyzy/hello-git-hub-theme.git HelloGitHubTheme   # 
 # git clone https://github.com/xy-galaxy/HelloGitHubTheme.git HelloGitHubTheme  # GitHub
 cd HelloGitHubTheme
 
-# 2. Start the server (listens on 0.0.0.0:8080 by default)
+# 2. Start the server (listens on 0.0.0.0:8888 by default)
 ADMIN_TOKEN=your-admin-password nohup python3 server.py >> data/server.log 2>&1 &
 
 # 3. No crontab needed — the built-in scheduler defaults to:
@@ -134,7 +134,7 @@ docker build -t hellogithubtheme:latest .
 docker run -d \
   --name hellogithubtheme \
   --restart unless-stopped \
-  -p 8080:8080 \
+  -p 8888:8888 \
   -e TZ=Asia/Shanghai \
   -e ADMIN_TOKEN=your-admin-password \
   -v $(pwd)/data:/app/data \
@@ -159,7 +159,7 @@ Deployment notes:
 - **Non-root container**: the image runs as UID 1000, so the host directory must be writable: `chown -R 1000:1000 ./data` (run once when upgrading an older deployment)
 - **GitHub rate limits**: set `GH_TOKEN` for the fetchers (used by both Star/Forks and website sync; authenticated quotas are much higher)
 - **Healthcheck**: `/api/status` is used as a liveness probe; the first start fetches data in the background, so allow a few minutes to warm up
-- **Reverse proxy**: create a BaoTa site proxying to `127.0.0.1:8080` with SSL, then bind the port as `127.0.0.1:8080:8080` to listen locally only
+- **Reverse proxy**: create a BaoTa site proxying to `127.0.0.1:8888` with SSL, then bind the port as `127.0.0.1:8888:8888` to listen locally only
 - **Updating**: `git push` locally → `git pull` on the server → `docker compose up -d --build`
 
 If `data/offline.js` is missing on first start, the server immediately fetches all markdown in the background (Chinese and English for every issue). While fetching, pages fall back to GitHub online; refresh afterwards to use the local cache.
@@ -167,7 +167,7 @@ If `data/offline.js` is missing on first start, the server immediately fetches a
 Server options:
 
 ```bash
-python3 server.py --host 0.0.0.0 --port 8080
+python3 server.py --host 0.0.0.0 --port 8888
 python3 server.py --no-autosync    # do not sync the cache on startup
 python3 server.py --no-scheduler   # disable the built-in scheduler (use external cron, see scripts/crontab.example)
 ```
@@ -238,3 +238,15 @@ SYNC_TOKEN=your-token ADMIN_TOKEN=your-password python3 server.py
 - **API quotas**: Star/Forks and website sync depend on the GitHub API quota (60 req/hour unauthenticated). Default schedules are staggered; when possible, set `GH_TOKEN` / `GITHUB_TOKEN` for both fetchers.
 - **Icon download speed**: candidate sources are ordered jsdelivr mirror first, `raw.githubusercontent.com` as fallback; concurrency defaults to 32 and can be tuned with `ICON_WORKERS`.
 - **Front-end-only mode**: opening `projects.html` directly in a browser still works — it reads `data/offline.js` if present and otherwise falls back to GitHub online (favorites, mystery box and category map work as usual).
+
+## License
+
+The code in this repository is released under the [MIT License](LICENSE), Copyright (c) 2026 banTang.
+
+The MIT license covers the code only (`server.py`, `projects.html`, `admin.html`, `assets/`, `scripts/` and the deployment configs). It does **not** cover:
+
+- Issue text and project descriptions, which come from [HelloGitHub](https://github.com/521xueweihan/HelloGitHub) and remain the copyright of its authors and contributors.
+- Project icons, logos and screenshots, which belong to their respective projects.
+- Files under `data/`, which are caches of the above.
+
+This is an unofficial third-party browser for HelloGitHub, not affiliated with or endorsed by the HelloGitHub project.

@@ -64,7 +64,7 @@
 │   └── fav-widget.css         # 收藏组件样式
 ├── Dockerfile                 # Docker 镜像构建文件（内置安装 Pillow / curl）
 ├── docker-compose.yml         # Docker 编排：端口 / 挂载 / 环境变量 / 健康检查
-├── 启动服务.bat / 停止服务.bat  # Windows 一键启动 / 停止（自动定位 Python，127.0.0.1:8080）
+├── start-server.bat / stop-server.bat  # Windows 一键启动 / 停止（自动定位 Python，127.0.0.1:8888）
 ├── scripts/
 │   ├── fetch_offline.py       # md 增量同步，生成 data/offline.js（jsdelivr 镜像优先）
 │   ├── update_gh_stats.py     # Star/Forks 全量抓取（curl 子进程），写回 projects.html 与 data/gh_stats.json
@@ -99,7 +99,7 @@
 
 ### Windows
 
-双击 `启动服务.bat`（监听 127.0.0.1:8080），`停止服务.bat` 停止。
+双击 `start-server.bat`（监听 127.0.0.1:8888），`stop-server.bat` 停止。
 
 启动脚本会自动定位可用的 Python（依次尝试 `py -3`、PATH 中的 `python.exe`、WorkBuddy 内置 Python，并跳过 Microsoft Store 的 `WindowsApps` 占位符）；找不到时给出安装提示。
 
@@ -111,7 +111,7 @@ git clone https://gitee.com/onlyzy/hello-git-hub-theme.git HelloGitHubTheme   # 
 # git clone https://github.com/xy-galaxy/HelloGitHubTheme.git HelloGitHubTheme  # GitHub
 cd HelloGitHubTheme
 
-# 2. 启动服务（默认监听 0.0.0.0:8080）
+# 2. 启动服务（默认监听 0.0.0.0:8888）
 ADMIN_TOKEN=你的后台密码 nohup python3 server.py >> data/server.log 2>&1 &
 
 # 3. 定时任务无需 crontab：内置调度器默认
@@ -134,7 +134,7 @@ docker build -t hellogithubtheme:latest .
 docker run -d \
   --name hellogithubtheme \
   --restart unless-stopped \
-  -p 8080:8080 \
+  -p 8888:8888 \
   -e TZ=Asia/Shanghai \
   -e ADMIN_TOKEN=你的后台密码 \
   -v $(pwd)/data:/app/data \
@@ -159,7 +159,7 @@ docker compose up -d --build  # 更新代码后重建
 - **非 root 容器**：镜像以 UID 1000 运行，宿主机挂载目录需确保可写：`chown -R 1000:1000 ./data`（升级旧部署时执行一次）
 - **GitHub 加速**：抓取类任务可配 `GH_TOKEN`（Star/Forks 与官网抓取都支持，认证后配额大幅放宽）
 - **健康检查**：内置 `/api/status` 探活，首次启动自动抓数据，给几分钟预热
-- **反向代理**：建议宝塔建站反代到 `127.0.0.1:8080` 并配 SSL，之后可把端口映射改成 `127.0.0.1:8080:8080` 只监听本机
+- **反向代理**：建议宝塔建站反代到 `127.0.0.1:8888` 并配 SSL，之后可把端口映射改成 `127.0.0.1:8888:8888` 只监听本机
 - **代码更新**：本地 `git push` → 服务器 `git pull` → `docker compose up -d --build`
 
 首次启动时若 `data/offline.js` 不存在，服务会在后台立即抓取全部 md（各期中英双份）。抓取期间页面通过前端在线回退加载 GitHub 数据，抓完后刷新即走本地缓存。
@@ -167,7 +167,7 @@ docker compose up -d --build  # 更新代码后重建
 服务参数：
 
 ```bash
-python3 server.py --host 0.0.0.0 --port 8080
+python3 server.py --host 0.0.0.0 --port 8888
 python3 server.py --no-autosync    # 启动时不自动同步缓存
 python3 server.py --no-scheduler   # 关闭内置调度器（改用外部 crontab，见 scripts/crontab.example）
 ```
@@ -238,3 +238,15 @@ SYNC_TOKEN=your-token ADMIN_TOKEN=your-password python3 server.py
 - **API 配额**：Star/Forks 与官网抓取依赖 GitHub API 配额（未认证 60 次/小时），各项任务的默认时间已互相错开；配额充足时建议为两类抓取都配置 `GH_TOKEN` / `GITHUB_TOKEN`。
 - **图标下载提速**：多源候选按 jsdelivr 镜像优先、`raw.githubusercontent.com` 兜底排列，并发数默认 32，可用 `ICON_WORKERS` 环境变量调整。
 - **纯前端模式**：页面单独用浏览器打开 `projects.html` 也能工作——有 `data/offline.js` 时读本地缓存，否则回退在线 GitHub（收藏、盲盒、星图等本地功能照常可用）。
+
+## 许可证
+
+本项目代码以 [MIT License](LICENSE) 授权，Copyright (c) 2026 banTang。
+
+MIT 许可证仅覆盖本仓库的代码（`server.py`、`projects.html`、`admin.html`、`assets/`、`scripts/` 及部署配置文件），**不覆盖**以下内容：
+
+- 月刊正文与项目介绍文本来自 [HelloGitHub](https://github.com/521xueweihan/HelloGitHub)，版权归原作者及各期贡献者所有
+- 项目图标、Logo、截图归各对应项目作者所有
+- `data/` 目录下的抓取结果是对上述内容的缓存
+
+本项目是非官方的第三方浏览站，与 HelloGitHub 官方无隶属关系，也未获得其背书。
