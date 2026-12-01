@@ -1,6 +1,9 @@
 # HelloGitHubTheme
 
-**中文** | [English](README.en.md)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Website](https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E7%AB%99%E7%82%B9-github.xygalaxy.com-2ea44f)](https://github.xygalaxy.com/)
+
+**在线站点：<https://github.xygalaxy.com/>** · **中文** | [English](README.en.md)
 
 一个 HelloGitHub 月刊项目浏览站：**零第三方依赖**的单文件前端 + Python 标准库服务端，自带管理后台与内置调度器。数据来自官方仓库 [521xueweihan/HelloGitHub](https://github.com/521xueweihan/HelloGitHub) 的 `content/*.md`，首次部署无需预置数据，服务端启动后会自动抓取并缓存到本地。
 

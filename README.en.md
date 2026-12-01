@@ -1,6 +1,9 @@
 # HelloGitHubTheme
 
-[中文](README.md) | **English**
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Website](https://img.shields.io/badge/Live_site-github.xygalaxy.com-2ea44f)](https://github.xygalaxy.com/)
+
+**Live site: <https://github.xygalaxy.com/>** · [中文](README.md) | **English**
 
 A browser for the HelloGitHub monthly issues: a **zero-dependency** single-file front end plus a Python standard-library server, with a built-in admin console and scheduler. Data comes from `content/*.md` in the official [521xueweihan/HelloGitHub](https://github.com/521xueweihan/HelloGitHub) repository. No seeded data is required — the server fetches and caches everything on first start.
 
