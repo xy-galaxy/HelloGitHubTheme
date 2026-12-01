@@ -1,7 +1,7 @@
 # HelloGitHubTheme
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Website](https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E7%AB%99%E7%82%B9-github.xygalaxy.com-2ea44f)](https://github.xygalaxy.com/)
+[![Website](https://img.shields.io/badge/Website-github.xygalaxy.com-2ea44f)](https://github.xygalaxy.com/)
 
 **在线站点：<https://github.xygalaxy.com/>** · **中文** | [English](README.en.md)
 
