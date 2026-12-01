@@ -62,10 +62,13 @@ ADMIN_TOKEN=你的后台密码 python3 server.py
 ```bash
 git clone https://gitee.com/onlyzy/hello-git-hub-theme.git HelloGitHubTheme
 cd HelloGitHubTheme
+cp .env.example .env      # 可选：端口、密码等都在这里改，不影响 git 拉取
 docker compose up -d
 ```
 
 `docker compose down` 停止，`git pull` 后 `docker compose up -d --build` 重建。也可以直接用 `docker build` + `docker run`，参数见 `docker-compose.yml`。
+
+**部署配置一律写进 `.env`**（从 `.env.example` 复制，已被 `.gitignore` 忽略）。`docker-compose.yml` 是通用模板，不需要改，这样每次 `git pull` 都不会和本地修改冲突。
 
 <details>
 <summary>部署要点（数据卷 / 权限 / 反代）</summary>
@@ -80,8 +83,12 @@ docker compose up -d
 
 ## 配置
 
-| 环境变量 | 说明 |
+Docker 部署下，以下变量写进 `.env`（模板见 `.env.example`）；直接跑 Python 时用同名环境变量。
+
+| 变量 | 说明 |
 | --- | --- |
+| `APP_PORT` | 宿主机访问端口，默认 8888（仅 Docker，容器内固定 8888） |
+| `DATA_DIR` | 数据目录位置，默认 `./data`（仅 Docker） |
 | `ADMIN_TOKEN` | 后台密码；不设则随机生成强密码写入 `data/admin_token.txt` |
 | `SYNC_TOKEN` | 手动刷新令牌；不设则 `/api/refresh` 仅允许本机调用 |
 | `GH_TOKEN` | GitHub API 令牌，Star / 官网抓取配额从 60 次/小时放宽到 5000 |
@@ -147,6 +154,7 @@ data/                   # 运行时数据（不入库，Docker 挂持久卷）
 docs/                   # README 配图
 Dockerfile
 docker-compose.yml
+.env.example            # 部署配置模板（复制为 .env 再改，.env 不入库）
 start-server.bat / stop-server.bat
 ```
 

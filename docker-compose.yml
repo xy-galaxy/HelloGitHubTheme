@@ -5,17 +5,25 @@ services:
     container_name: hellogithubtheme
     restart: unless-stopped
     ports:
-      - "8888:8888"          # 宿主机端口:容器端口，按需改左边
+      # 左边是宿主机端口；想换端口不用改这个文件，在 .env 里设 APP_PORT 即可
+      - "${APP_PORT:-8888}:8888"
     environment:
-      - TZ=Asia/Shanghai
-      # 不设 ADMIN_TOKEN 时自动生成随机强密码，写入 ./data/admin_token.txt
-      # - ADMIN_TOKEN=改成自己的密码
-      # - SYNC_TOKEN=xxx     # 手动刷新接口令牌，不设则该接口关闭
+      - TZ=${TZ:-Asia/Shanghai}
+      # 以下留空即用默认值，按需在 .env 里覆盖：
+      #   ADMIN_TOKEN 空 → 自动生成随机密码写入 data/admin_token.txt
+      #   SYNC_TOKEN  空 → /api/refresh 仅允许本机调用
+      #   GH_TOKEN    空 → 走未认证配额（60 次/小时）
+      - ADMIN_TOKEN=${ADMIN_TOKEN:-}
+      - SYNC_TOKEN=${SYNC_TOKEN:-}
+      - GH_TOKEN=${GH_TOKEN:-}
+      - ICON_WORKERS=${ICON_WORKERS:-32}
     volumes:
-      - ./data:/app/data     # 数据持久化：重建容器不丢缓存/配置
+      # 数据目录位置也可用 .env 的 DATA_DIR 指定
+      - ${DATA_DIR:-./data}:/app/data
     healthcheck:
+      # 容器内端口固定 8888，不受 APP_PORT 影响
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8888/api/status"]
       interval: 60s
       timeout: 10s
       retries: 3
-      start_period: 30s      # 首次部署会自动抓数据，给足预热时间
+      start_period: 30s

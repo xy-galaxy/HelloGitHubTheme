@@ -1,6 +1,13 @@
 # 运行时生成的数据缓存（服务端首次启动会自动抓取）
 data/
 
+# 本地部署配置：从 .env.example 复制而来，不入库，避免和拉取代码冲突
+.env
+.env.local
+
+# 额外的 compose 覆盖文件（如需覆盖 ports/volumes 等，参考 docker-compose.yml）
+docker-compose.override.yml
+
 # 抓取脚本缓存/进度/临时文件
 scripts/.tree.json
 scripts/.jd.json

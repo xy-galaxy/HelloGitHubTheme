@@ -62,10 +62,13 @@ On first start the server fetches all Markdown in the background. During that wi
 ```bash
 git clone https://gitee.com/onlyzy/hello-git-hub-theme.git HelloGitHubTheme
 cd HelloGitHubTheme
+cp .env.example .env      # optional: ports, passwords and the rest live here, never in git
 docker compose up -d
 ```
 
 `docker compose down` to stop; `git pull` then `docker compose up -d --build` to rebuild. Plain `docker build` + `docker run` works too — see `docker-compose.yml` for the flags.
+
+**Keep deployment settings in `.env`** (copied from `.env.example`, already git-ignored). `docker-compose.yml` is a generic template that never needs editing, so `git pull` will not conflict with your local changes.
 
 <details>
 <summary>Deployment notes (volume / permissions / reverse proxy)</summary>
@@ -80,8 +83,12 @@ docker compose up -d
 
 ## Configuration
 
+With Docker, set these in `.env` (template: `.env.example`); when running Python directly, use environment variables of the same name.
+
 | Variable | Description |
 | --- | --- |
+| `APP_PORT` | Host port, default 8888 (Docker only; the container always listens on 8888) |
+| `DATA_DIR` | Data directory, default `./data` (Docker only) |
 | `ADMIN_TOKEN` | Admin password. If unset, a random strong password is generated into `data/admin_token.txt` |
 | `SYNC_TOKEN` | Token for manual refreshes. If unset, `/api/refresh` only accepts local calls |
 | `GH_TOKEN` | GitHub API token — raises Star / website fetching from 60 to 5000 requests per hour |
@@ -147,6 +154,7 @@ data/                   # Runtime data (git-ignored, mounted as a volume in Dock
 docs/                   # README images
 Dockerfile
 docker-compose.yml
+.env.example            # Deployment config template (copy to .env; .env stays out of git)
 start-server.bat / stop-server.bat
 ```
 
