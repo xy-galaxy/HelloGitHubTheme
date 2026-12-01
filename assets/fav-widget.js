@@ -269,20 +269,29 @@
       render();
       pop.hidden = false;
       btn.setAttribute('aria-expanded', 'true');
-      /* 面板居中在按钮正下方；窄屏可能顶出视口左右边界，量一下再往回推 */
-      pop.classList.remove('fw-shift');
-      var r = pop.getBoundingClientRect(), pad = 8, dx = 0;
-      if (r.left < pad) dx = pad - r.left;
-      else if (r.right > w.innerWidth - pad) dx = (w.innerWidth - pad) - r.right;
-      if (dx) {
-        pop.style.transform = 'translateX(calc(-50% + ' + dx + 'px))';
-        pop.classList.add('fw-shift');
-      } else {
-        pop.style.transform = 'translateX(-50%)';
-      }
+      /* 面板默认居中在按钮正下方；窄屏时夹在视口内，不让它撑出横向滚动条。
+         要点：① 可用宽度取 documentElement.clientWidth（已扣掉纵向滚动条），
+               用 innerWidth 会把右边界算进滚动条区域，正是横向滚动条的成因；
+               ② 位置按 btn 的 rect + 面板 offsetWidth 解析计算，不依赖上一次的内联
+               transform，重复打开也不会残留旧偏移。 */
+      var pad = 8;
+      var vw = d.documentElement.clientWidth || w.innerWidth;
+      pop.style.maxWidth = Math.max(160, vw - pad * 2) + 'px';
+      var pw = pop.offsetWidth;
+      var br = btn.getBoundingClientRect();
+      var want = br.left + br.width / 2 - pw / 2;   /* 居中时面板左边缘（视口坐标） */
+      if (want + pw > vw - pad) want = vw - pad - pw;
+      if (want < pad) want = pad;
+      var dx = Math.round(want - (br.left + br.width / 2 - pw / 2));
+      pop.style.transform = dx ? 'translateX(calc(-50% + ' + dx + 'px))' : 'translateX(-50%)';
+      pop.classList.toggle('fw-shift', !!dx);
     } else {
       opened = false;
       pop.hidden = true;
+      /* 清掉按上次视口算出的内联尺寸 / 偏移，下次打开重新量 */
+      pop.style.maxWidth = '';
+      pop.style.transform = '';
+      pop.classList.remove('fw-shift');
       btn.setAttribute('aria-expanded', 'false');
     }
   }

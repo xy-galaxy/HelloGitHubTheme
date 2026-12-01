@@ -1,0 +1,240 @@
+/* ===========================================================
+   右侧信息栏 + 工具弹层（首页 / 排行榜页共用）
+   结构由 assets/sidebar.js 生成，本文件只负责样式。
+   依赖各页变量：--surface --border --soft --text --muted --faint
+   --primary --primary-soft --primary-hover --gold --shadow --shadow-hover
+   =========================================================== */
+
+/* ------- 右侧信息栏 ------- */
+.right{display:flex;flex-direction:column;gap:15px;align-self:stretch}
+/* 组件自带最小重置：排行榜 / 详情页没有 `*{margin:0}` 这种全局重置，
+   卡片里 h3 / p 的浏览器默认外边距会让每张卡凭空多出约 13.5px 顶部空白，
+   导致和首页右侧栏对不齐。这里显式清零，三页几何完全一致。 */
+.right,.right *,.rbar,.rbar *{box-sizing:border-box}
+.right h3,.right p,.right ul,.right ol,.right li,.right dl,.right dd{margin:0;padding:0}
+/* 右侧卡片：正文随页面正常滚动，标题滚到顶部后浮成一条固定的行 */
+.rcard{background:var(--surface);padding:12px 16px;box-shadow:var(--shadow)}
+/* 吸顶条：未吸顶时不可见、跟着卡片标题一起走（位置字号完全一致），
+   标题到顶原位落定，所以看不出“跳出来”的动作 */
+.rbar{position:fixed;left:0;top:0;z-index:35;display:none;align-items:flex-start;padding:12px 16px 0;background:var(--surface);visibility:hidden;pointer-events:none;will-change:transform}
+.rbar.on{visibility:visible;box-shadow:inset 0 -1px 0 var(--border);pointer-events:auto}
+.rbar h3{margin:0;width:100%;font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:8px;color:var(--text)}
+.rbar h3 .rank-head{display:flex;align-items:center;gap:8px;width:100%;color:inherit;text-decoration:none;cursor:pointer}
+.rbar h3 .rank-head:hover{color:var(--primary)}
+.rbar h3 .rank-arrow{margin-left:auto;color:var(--faint)}
+.rbar h3 .rank-head:hover .rank-arrow{color:var(--primary)}
+/* 吸顶条标题右侧专属元素（数据概览数字 / 快捷入口礼盒 / 小贴士链接）
+   默认一律常规字重、灰色不强调，悬停时才高亮为主题色 */
+.rbar h3 .bar-extra{margin-left:auto;display:inline-flex;align-items:center;flex:none}
+.rbar h3 .bar-num{font-size:12.5px;font-weight:400;color:var(--muted);font-variant-numeric:tabular-nums}
+.rbar h3 .bar-num small{font-size:10.5px;font-weight:400;color:var(--faint);margin-left:3px}
+.rbar h3 .bar-gift{width:16px;height:16px;display:block;opacity:.75}
+.rbar h3 .bar-blind-tail{margin-left:auto;display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:400;color:var(--faint);flex:none;transition:color .12s ease}
+.rbar h3 .rank-head:hover .bar-blind-tail{color:var(--primary)}
+.rbar h3 .rank-head:hover .bar-blind-tail .bar-gift{opacity:1}
+.rbar h3 .bar-blind-tail span{line-height:1}
+.rbar h3 .bar-gh{font-size:12px;font-weight:400;color:var(--faint);text-decoration:none;letter-spacing:.2px;transition:color .12s ease}
+.rbar h3 .bar-gh:hover{color:var(--primary)}
+.rbar h3 .rank-head:hover .bar-gh{color:var(--primary)}
+.rbar h3 .bar-gh svg{width:11px;height:11px;margin-left:3px;vertical-align:-1px}
+/* 星云导航 / QQ 交流群：与不吸顶时的药丸同一套几何（同列宽、同 8px 间距、同 45px 高度、同 16px 左内边距），
+   吸顶瞬间文字位置零位移；分隔线画在两格外侧的间隙里，不占格子宽度 */
+.rbar.rbar-pills{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:8px;padding:0;background:var(--surface)}
+.rbar.rbar-pills.on{box-shadow:inset 0 -1px 0 var(--border)}
+.rbar.rbar-pills .rpill{position:relative;min-width:0;display:flex;align-items:center;gap:8px;height:100%;padding:0 12px 0 16px;color:var(--text);font-size:12.5px;font-weight:600;text-decoration:none;white-space:nowrap;transition:color .14s}
+.rbar.rbar-pills .rpill+.rpill::before{content:'';position:absolute;left:-4.5px;top:11px;bottom:11px;width:1px;background:var(--border)}
+.rbar.rbar-pills .rpill>span{overflow:hidden;text-overflow:ellipsis}
+.rbar.rbar-pills .rpill:hover{color:var(--primary)}
+.rbar.rbar-pills .rpill>svg,.rbar.rbar-pills .rpill>img{width:18px;height:18px;flex:none}
+.rcard h3{font-size:13.5px;font-weight:700;margin:0 0 14px;display:flex;align-items:center;gap:8px}
+/* 数据概览：首页 3 项、排行榜 4 项，字号与行高完全共用（只改列数），
+   这样两种卡片高度天然一致；数值用 tabular-nums 且不换行，避免数字被折行改变高度 */
+.stats{display:grid;grid-template-columns:repeat(3,1fr);text-align:center}
+.stats div+div{border-left:1px solid var(--border)}
+.stats b{display:block;font-size:20px;color:var(--text);font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums;white-space:nowrap}
+.stats span{display:block;font-size:11px;color:var(--faint);margin-top:3px;white-space:nowrap}
+/* 排行榜标题整行可点击：右箭头替代文字，hover 整行高亮 */
+.rcard h3 .rank-head{display:flex;align-items:center;gap:8px;width:100%;color:inherit;text-decoration:none;cursor:pointer}
+.rcard h3 .rank-head:hover{color:var(--primary)}
+.rcard h3 .rank-arrow{margin-left:auto;color:var(--faint);transition:color .15s ease}
+.rcard h3 .rank-head:hover .rank-arrow{color:var(--primary)}
+.rank{display:flex;flex-direction:column;gap:11px}
+.rank a{display:block;text-decoration:none;color:var(--muted);font-size:12.5px}
+.rank a:hover .nm,.rank a:hover .st{color:var(--primary)}
+.rank .top{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:4px}
+.rank .no{display:inline-block;min-width:13px;margin-right:5px;font-size:11px;color:var(--faint);font-variant-numeric:tabular-nums}
+.rank a:nth-child(-n+3) .no{font-weight:700}
+/* 前三名与排行榜页同色：红 / 橙红 / 橙 */
+.rank a:nth-child(1) .no{color:#f5333f}
+.rank a:nth-child(2) .no{color:#fa7a1e}
+.rank a:nth-child(3) .no{color:#fda531}
+html.dark .rank a:nth-child(1) .no{color:#ff6169}
+html.dark .rank a:nth-child(2) .no{color:#ff9245}
+html.dark .rank a:nth-child(3) .no{color:#ffbc66}
+.rank .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rank .st{flex:none;display:flex;align-items:center;gap:3px;font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.rank .st svg{width:10px;height:10px;color:var(--gold);opacity:.85}
+.rank .rbf{height:5px;background:var(--soft);border-radius:3px;overflow:hidden}
+.rank .rbf i{display:block;height:100%;background:linear-gradient(90deg,var(--primary),#61b5ff);border-radius:3px;transition:width .3s}
+/* 榜单超过 8 条：高度锁在 8 行（JS 量出来的 max-height），内部滚动但隐藏滚动条 */
+.rank.scroll{overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
+  scrollbar-width:none;-ms-overflow-style:none}
+.rank.scroll::-webkit-scrollbar{width:0;height:0;display:none}
+/* 滚到末尾的「查看更多」：整行按钮，跳榜单页 */
+.rank .rank-all{margin-top:2px;height:30px;flex:none;display:flex;align-items:center;justify-content:center;gap:5px;
+  border:1px solid var(--border);border-radius:var(--r-sm);color:var(--muted);font-size:12px;
+  background:var(--surface);transition:border-color .14s,color .14s,background .14s}
+.rank .rank-all:hover{border-color:var(--primary);color:var(--primary);background:var(--primary-soft)}
+.rank .rank-all .rank-arrow{width:12px;height:12px}
+.tips{color:var(--muted);font-size:12.5px;line-height:1.75}
+.tips code{background:var(--soft);padding:1px 5px;border-radius:4px;font-size:11.5px;color:var(--primary)}
+.tips a{color:var(--primary);text-decoration:none}
+.tips a:hover{text-decoration:underline}
+.tips .tip-data{margin-top:0;padding-top:0}   /* 原两条提示之间的分割线：仅剩一条提示后不再需要 */
+.totop{position:fixed;right:26px;width:42px;height:42px;border-radius:50%;background:var(--surface);border:1px solid var(--border);box-shadow:var(--shadow-hover);align-items:center;justify-content:center;cursor:pointer;color:var(--muted);z-index:40;text-decoration:none}
+.totop{bottom:28px;display:none}
+.totop.show{display:flex}
+.totop:hover{color:var(--primary);border-color:var(--primary)}
+.sitelink{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--text);font-size:13px;padding:2px 0}
+.sitelink img{width:20px;height:20px;object-fit:contain;flex:none}
+.sitelink .sitename{font-weight:600}
+.sitelink .site-ext{margin-left:auto;color:var(--faint)}
+.sitelink:hover,.sitelink:hover .site-ext{color:var(--primary)}
+/* 开源盲盒入口：整行可点，右侧「抽一个」按钮 */
+.blind-entry{padding:16px;box-shadow:var(--shadow)}
+.blind-head{display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none;margin-bottom:0}
+.blind-entry h3.blind-head{margin-bottom:0}
+.blind-head>svg{width:18px;height:18px;flex:none}
+.blind-name{font-size:13.5px;font-weight:700;transition:color .12s}
+.blind-head:hover .blind-name{color:var(--primary)}
+/* 右侧「抽一个」与吸顶条尾部保持完全一致：12px 弱化灰字 + 星形 */
+.blind-draw{margin-left:auto;display:inline-flex;align-items:center;gap:5px;padding:0;border:0;background:none;color:var(--faint);font:inherit;font-size:12px;font-weight:400;cursor:pointer;transition:color .12s}
+.blind-draw svg{width:12px;height:12px;flex:none;opacity:.75;transition:opacity .12s}
+.blind-head:hover .blind-draw{color:var(--primary)}
+.blind-head:hover .blind-draw svg{opacity:1}
+/* 星云导航 / QQ 交流群：小方块标签，图标左对齐与卡片标题一致 */
+.link-pills{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.link-pills .lpill{display:flex;align-items:center;gap:8px;height:45px;padding:0 12px 0 16px;border-radius:0;background:var(--surface);box-shadow:var(--shadow);color:var(--text);font-size:12.5px;font-weight:600;text-decoration:none;white-space:nowrap;min-width:0;transition:color .14s,box-shadow .14s}
+.link-pills .lpill>span{overflow:hidden;text-overflow:ellipsis}
+.link-pills .lpill:hover{color:var(--primary);box-shadow:var(--shadow-hover)}
+.link-pills .lpill>svg,.link-pills .lpill>img{width:18px;height:18px;flex:none}
+/* 标题左侧彩色图标 */
+.rcard h3 .tico,.rbar h3 .tico{width:18px;height:18px;flex:0 0 18px;display:block}
+
+/* ===== 工具弹层：盲盒 / 收藏 / 星图 共用 ===== */
+.tool-mask{position:fixed;inset:0;z-index:90;background:rgba(16,20,32,.5);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:20px;animation:maskIn .18s ease}
+.tool-mask[hidden]{display:none}
+@keyframes maskIn{from{opacity:0}to{opacity:1}}
+.tool-modal{position:relative;width:min(540px,100%);max-height:min(92vh,780px);display:flex;flex-direction:column;background:var(--surface);border-radius:var(--r-lg);box-shadow:0 24px 70px rgba(10,18,40,.28),0 2px 8px rgba(10,18,40,.08);overflow:hidden;animation:modalIn .28s cubic-bezier(.2,.85,.25,1)}
+.tool-modal.blind-modal{height:min(420px,92vh);max-height:none}
+.tool-modal.blind-modal .tool-body{flex:1;display:flex;flex-direction:column;overflow-y:auto}
+.tool-modal.blind-modal .blind-stage{flex:1;min-height:0}
+/* 裸画布弹层：只保留内容本身（分类星图） */
+.tool-modal.bare-modal{width:min(560px,100%);max-height:none;background:transparent;border-radius:0;box-shadow:none;overflow:visible}
+.tool-modal.bare-modal .tool-head,
+.tool-modal.bare-modal .tool-close{display:none}
+.tool-modal.bare-modal .tool-body{padding:0;min-height:0;overflow:visible;outline:none}
+.tool-modal.bare-modal .map-svg{max-height:none;background:var(--surface);border-radius:var(--r-lg)}
+@keyframes modalIn{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}
+.tool-close{position:absolute;top:16px;right:16px;width:32px;height:32px;display:flex;align-items:center;justify-content:center;border:none;border-radius:var(--r-sm);background:var(--soft);color:var(--muted);cursor:pointer;z-index:3;transition:background .15s,color .15s}
+.tool-close:hover{color:var(--text);background:var(--border)}
+.tool-head{position:relative;padding:20px 26px 14px;border-bottom:1px solid var(--border)}
+.tool-head h2{margin:0;font-size:18px;font-weight:700;color:var(--text);letter-spacing:-.2px}
+.tool-head span{display:block;margin-top:5px;font-size:12px;color:var(--muted);line-height:1.5}
+.tool-head.with-extra #toolSub{padding-right:142px}
+.sub-check{position:absolute;right:26px;bottom:14px;display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted);cursor:pointer;user-select:none;line-height:1;white-space:nowrap}
+.sub-check:hover{color:var(--primary)}
+.sub-check span{display:inline;margin:0;font-size:inherit;color:inherit;line-height:inherit}
+.sub-check input{appearance:none;-webkit-appearance:none;width:14px;height:14px;flex:0 0 14px;margin:0;border:1.5px solid var(--faint);border-radius:4px;background:var(--surface);cursor:pointer;position:relative;transition:background .15s,border-color .15s}
+.sub-check input:checked{background:var(--primary);border-color:var(--primary)}
+.sub-check input:checked::after{content:'';position:absolute;left:4px;top:1px;width:4px;height:8px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.tool-body{padding:18px 26px 22px;overflow-y:auto;min-height:120px}
+
+/* ===== 盲盒 · 开盒体验 ===== */
+.blind-stage{min-height:276px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.blind-hero{position:relative;width:206px;height:164px;display:flex;align-items:center;justify-content:center;margin-bottom:2px}
+.blind-hero::before{content:'';position:absolute;inset:20px;border-radius:50%;background:radial-gradient(circle,var(--primary-soft),transparent 72%)}
+.giftbox{position:relative;width:112px;height:100px;animation:giftFloat 3s ease-in-out infinite}
+@keyframes giftFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+.gift-body{position:absolute;bottom:0;left:0;width:112px;height:78px;border-radius:var(--r-md);background:linear-gradient(145deg,#4c9dff,#1e80ff);box-shadow:0 10px 24px rgba(30,128,255,.34)}
+.gift-lid{position:absolute;top:12px;left:-8px;width:128px;height:24px;border-radius:var(--r-sm);background:linear-gradient(145deg,#6fb0ff,#2b8bff);box-shadow:0 4px 10px rgba(30,128,255,.25);z-index:2}
+.gift-ribbon{position:absolute;top:32px;left:48px;width:16px;height:68px;background:rgba(255,255,255,.94);border-radius:3px;z-index:3}
+.gift-bow{position:absolute;top:-2px;width:38px;height:24px;border:6px solid #2b8bff;border-radius:50%;z-index:4;box-shadow:0 2px 6px rgba(30,128,255,.28),inset 0 0 0 1px rgba(255,255,255,.35)}
+.gift-bow.l{left:22px;transform:rotate(-24deg)}
+.gift-bow.r{right:22px;transform:rotate(24deg)}
+.gift-sparkle{position:absolute;color:var(--primary);font-size:19px;opacity:.6;animation:twinkle 1.8s ease-in-out infinite}
+.gift-sparkle.s1{top:10px;left:6px}
+.gift-sparkle.s2{top:40px;right:0;animation-delay:.6s}
+@keyframes twinkle{0%,100%{opacity:.22;transform:scale(.8)}50%{opacity:.85;transform:scale(1.15)}}
+.blind-stage.drawing .giftbox{animation:giftShake .55s cubic-bezier(.36,.07,.19,.97)}
+@keyframes giftShake{0%,100%{transform:rotate(0)}15%{transform:rotate(-10deg)}30%{transform:rotate(9deg)}45%{transform:rotate(-7deg)}60%{transform:rotate(5deg)}75%{transform:rotate(-3deg)}}
+.blind-controls{display:flex;flex-direction:column;align-items:center;gap:11px;margin-top:8px}
+.draw-btn{height:46px;padding:0 30px;border:none;border-radius:var(--r-md);background:linear-gradient(135deg,#3b95ff,#1e80ff);color:#fff;font-size:14px;font-weight:600;letter-spacing:.3px;cursor:pointer;display:inline-flex;align-items:center;gap:8px;box-shadow:0 6px 18px rgba(30,128,255,.3);transition:transform .16s,box-shadow .16s,filter .16s}
+.draw-btn:hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(30,128,255,.4);filter:brightness(1.05);color:#fff}
+.draw-btn:active{transform:translateY(0)}
+.draw-btn svg{width:16px;height:16px}
+.draw-btn:disabled{opacity:.6;cursor:default;transform:none}
+/* 揭晓结果卡 */
+.blind-card{width:100%;border:1px solid var(--border);border-radius:var(--r-md);overflow:hidden;text-align:left;animation:reveal .42s cubic-bezier(.2,.85,.25,1);background:var(--surface)}
+@keyframes reveal{from{opacity:0;transform:scale(.93) translateY(8px)}to{opacity:1;transform:none}}
+.blind-card-top{height:5px;background:linear-gradient(90deg,#1e80ff,#61b5ff,#a78bfa)}
+.reveal-tag{display:inline-block;margin:16px 18px 0;font-size:11px;color:var(--primary);font-weight:600;letter-spacing:.4px}
+.blind-card-main{display:flex;gap:14px;align-items:center;padding:12px 18px 0}
+.blind-thumb{width:64px;height:64px;flex:0 0 64px;border-radius:var(--r-md);object-fit:cover;background:var(--soft);box-shadow:0 3px 10px rgba(0,0,0,.1)}
+.blind-nm{font-size:17px;font-weight:700;color:var(--text);word-break:break-word;text-decoration:none;line-height:1.3}
+.blind-nm:hover{color:var(--primary)}
+.blind-badges{display:flex;align-items:center;gap:8px;margin-top:7px;flex-wrap:wrap}
+.blind-pill{font-size:10.5px;padding:3px 9px;border-radius:5px;background:var(--primary-soft);color:var(--primary);font-weight:500}
+.blind-sub{font-size:11px;color:var(--faint)}
+.blind-desc{margin:14px 18px 0;padding:12px 14px;background:var(--soft);border-radius:var(--r-md);font-size:12.5px;color:var(--muted);line-height:1.7;max-height:96px;overflow:hidden}
+.blind-actions{display:flex;gap:9px;align-items:center;padding:18px;flex-wrap:wrap}
+.blind-actions .draw-btn{height:38px;padding:0 18px;font-size:12.5px;border-radius:var(--r-sm)}
+.ghost-btn{height:38px;padding:0 16px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);color:var(--text);font-size:12.5px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:border-color .15s,background-color .15s,color .15s}
+.ghost-btn:hover{border-color:var(--primary);color:var(--primary)}
+.ghost-btn svg{width:13px;height:13px}
+.ghost-btn.on{color:var(--primary);border-color:var(--primary);background:var(--primary-soft)}
+.link-btn{margin-left:auto;height:38px;padding:0 12px;display:inline-flex;align-items:center;gap:5px;color:var(--muted);font-size:12px;text-decoration:none;border-radius:var(--r-sm)}
+.link-btn:hover{color:var(--primary);background:var(--soft)}
+.tool-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+.tool-btn{height:34px;padding:0 14px;border-radius:var(--r-sm);border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:12.5px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.tool-btn:hover{border-color:var(--primary);color:var(--primary)}
+.tool-btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+.tool-btn.primary:hover{filter:brightness(1.08);color:#fff}
+.tool-btn.on{background:var(--primary-soft);border-color:var(--primary);color:var(--primary)}
+.tool-btn svg{width:14px;height:14px}
+.tool-hint{font-size:12px;color:var(--faint);line-height:1.6;margin-bottom:14px}
+.fav-item{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--border)}
+.fav-item:last-child{border-bottom:none}
+.fav-item img{width:38px;height:38px;flex:0 0 38px;border-radius:var(--r-sm);object-fit:cover;background:var(--soft)}
+.fav-info{flex:1;min-width:0}
+.fav-info a{display:block;font-size:13px;font-weight:600;color:var(--text);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fav-info a:hover{color:var(--primary)}
+.fav-info small{display:block;font-size:11px;color:var(--faint);margin-top:3px}
+.fav-item .mini{width:28px;height:28px;flex:0 0 28px;border:1px solid var(--border);background:var(--surface);border-radius:var(--r-sm);color:var(--muted);cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:13px}
+.fav-item .mini:hover{border-color:var(--primary);color:var(--primary)}
+.fav-item .mini.on{color:var(--gold);border-color:var(--gold-line)}
+.tool-empty{text-align:center;padding:40px 10px;color:var(--faint);font-size:13px;line-height:1.8}
+.tool-empty .big{font-size:40px;display:block;margin-bottom:10px}
+
+/* ------- 窄屏：右栏下沉到项目列表之后 -------
+   单列时若把右栏放在列表上面，首屏（390px 高 844）全是数据概览/排行榜/盲盒，
+   项目列表要滚 ~930px 才出现。项目列表才是主内容，所以让 main 在前、right 在后。 */
+@media(max-width:1180px){
+  .layout>.right{grid-area:right;display:block;column-count:2;column-gap:14px;margin-top:16px;margin-bottom:0;align-self:auto}
+  .layout>.right>*{min-width:0;display:block;width:100%;margin:0 0 14px;break-inside:avoid;page-break-inside:avoid}
+  .layout>.right>#moreLinks{display:grid}
+}
+@media(max-width:820px){
+  .layout>.right{column-count:1}
+}
+@media(max-width:600px){
+  .tool-modal{max-height:90vh}
+  .tool-head,.tool-body{padding-left:18px;padding-right:18px}
+}
+@media(prefers-reduced-motion:reduce){
+  .giftbox,.gift-sparkle,.tool-mask,.tool-modal,.blind-card{animation:none!important}
+}
+
+/* 数据概览：仅把列数改成 4，字号/行高与首页（3 列）完全共用，
+   所以两种卡片高度逐像素一致（详见上方 .stats 定义） */
+.stats.n4{grid-template-columns:repeat(4,minmax(0,1fr))}

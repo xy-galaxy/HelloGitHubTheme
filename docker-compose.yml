@@ -5,7 +5,7 @@ services:
     container_name: hellogithubtheme
     restart: unless-stopped
     ports:
-      - "8080:8080"          # 宿主机端口:容器端口，按需改左边
+      - "8888:8888"          # 宿主机端口:容器端口，按需改左边
     environment:
       - TZ=Asia/Shanghai
       # 不设 ADMIN_TOKEN 时自动生成随机强密码，写入 ./data/admin_token.txt
@@ -14,7 +14,7 @@ services:
     volumes:
       - ./data:/app/data     # 数据持久化：重建容器不丢缓存/配置
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/status"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8888/api/status"]
       interval: 60s
       timeout: 10s
       retries: 3

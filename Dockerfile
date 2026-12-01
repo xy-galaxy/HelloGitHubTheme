@@ -25,6 +25,6 @@ RUN groupadd -g 1000 app \
     && chown -R app:app /app
 USER app
 
-EXPOSE 8080
+EXPOSE 8888
 
-CMD ["python3", "server.py", "--host", "0.0.0.0", "--port", "8080"]
+CMD ["python3", "server.py", "--host", "0.0.0.0", "--port", "8888"]

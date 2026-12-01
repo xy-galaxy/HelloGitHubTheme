@@ -10,7 +10,7 @@
     4. 提供 /api/status 查看缓存状态、/api/refresh 手动触发同步。
 
 用法:
-    python3 server.py                      # 监听 0.0.0.0:8080
+    python3 server.py                      # 监听 0.0.0.0:8888
     python3 server.py --host 127.0.0.1 --port 8000
     SYNC_TOKEN=xxx python3 server.py       # 开启带令牌的远程手动刷新
 
@@ -20,6 +20,7 @@
     - 日常数据更新交给 crontab（见 scripts/crontab.example），本服务的手动接口用于临时触发。
 """
 import argparse
+import gzip
 import hashlib
 import html
 import json
@@ -120,6 +121,9 @@ ADMIN_TOKEN = _admin_token()   # 管理界面密码：环境变量覆盖，否�
 # 服务端渲染页（/stars、/md）无 lang 参数时跟随已保存语言；URL 显式 lang 优先并回写，保证跨页面一致
 PREFS_BOOT_JS = '''<script>
 try{if(localStorage.getItem('hg-theme')==='dark')document.documentElement.classList.add('dark')}catch(e){}
+/* F5 刷新一律回到页首：关掉浏览器自动恢复滚动位置（否则会停在上次看到的地方）。
+   只在带 #锚点 的深链上才允许浏览器按锚点定位，由页面脚本接管精确滚动。 */
+try{if('scrollRestoration' in history)history.scrollRestoration='manual'}catch(e){}
 try{var l=localStorage.getItem('hg-lang'),p=new URLSearchParams(location.search),c=p.get('lang'),ck=(document.cookie.match(/(?:^|; )hg-lang=(zh|en)/)||[])[1];
 function put(v){localStorage.setItem('hg-lang',v);document.cookie='hg-lang='+v+'; Path=/; Max-Age=31536000; SameSite=Lax'}
 if(c==='zh'||c==='en'){if(c!==l||c!==ck)put(c)}
@@ -1000,8 +1004,23 @@ def render_markdown(md):
     i = 0
     n = len(lines)
 
+    # 行内受支持的 HTML 标签：月刊原文大量混写 <a>/<br>/<strong>/<sub> 等，
+    # 例如「👉 <a href='...'>来！推荐开源项目</a> 👈<br>」这种行首不是标签的行。
+    # 先占位保住这些标签，escape 完再还原，避免被当成正文转义成字面文本。
+    inline_html_re = re.compile(
+        r'</?(?:a|abbr|b|big|br|center|code|del|div|em|figcaption|figure|font|hr|i|img|'
+        r'p|s|small|span|strike|strong|sub|sup|u|li|ul|ol|table|thead|tbody|tr|td|th)'
+        r'(?:\s[^<>]*)?/?>', re.I)
+
     def inline(s):
-        # 先转义 HTML 特殊字符，再放回受支持的 markdown 内联标记
+        # 1) 先保住受支持的 HTML 标签（换成 \x00N\x00 占位）
+        holders = []
+
+        def _hold(m):
+            holders.append(m.group(0))
+            return '\x00%d\x00' % (len(holders) - 1)
+        s = inline_html_re.sub(_hold, s)
+        # 2) 转义剩余内容里的 HTML 特殊字符，再放回受支持的 markdown 内联标记
         s = html.escape(s, quote=False)
         s = re.sub(r'`([^`]+)`', r'<code>\1</code>', s)
         s = re.sub(r'!\[([^\]]*)\]\(([^)\s]+)\)',
@@ -1011,10 +1030,17 @@ def render_markdown(md):
         s = re.sub(r'\*\*(.+?)\*\*', r'<strong>\1</strong>', s)
         s = re.sub(r'(?<!\*)\*([^*\n]+?)\*(?!\*)', r'<em>\1</em>', s)
         s = re.sub(r'~~(.+?)~~', r'<del>\1</del>', s)
+        # 3) 还原被保护的 HTML 标签
+        if holders:
+            s = re.sub(r'\x00(\d+)\x00', lambda m: holders[int(m.group(1))], s)
         return s
 
     # 受支持的原始 HTML 块级/行级标签（保留而不转义、不套 <p>）
-    raw_html_re = re.compile(r'^\s*</?(p|div|img|br|hr|h[1-6]|ul|ol|li|blockquote|table|tr|td|th|thead|tbody|center|span|a)(?:\s|>|/>)', re.I)
+    raw_html_re = re.compile(
+        r'^\s*</?(p|div|img|br|hr|h[1-6]|ul|ol|li|blockquote|table|tr|td|th|thead|tbody|'
+        r'center|span|a|sub|sup|b|i|em|strong|del|code|small|big|u|s|figure|figcaption|'
+        r'section|article|header|footer|nav|details|summary|video|audio|source|iframe)'
+        r'(?:\s|>|/>)', re.I)
 
     in_code = False
     code_lang = ''
@@ -1126,12 +1152,63 @@ def render_markdown(md):
                 break
             para.append(inline(nx))
             i += 1
-        out.append('<p>%s</p>' % '<br>'.join(para))
+        # 合并时补 <br>，但行内已有 <br> 结尾就不再补（月刊里大量「文字<br>」的写法，
+        # 无脑 join 会叠出 <br><br>，视觉上多一个空行）
+        buf = []
+        for k, pt in enumerate(para):
+            if k:
+                prev = buf[-1].rstrip() if buf else ''
+                if not re.search(r'<br\s*/?>$', prev, re.I):
+                    buf.append('<br>')
+            buf.append(pt)
+        out.append('<p>%s</p>' % ''.join(buf))
 
     close_list()
     if in_code:
         out.append('<pre><code>%s</code></pre>' % html.escape('\n'.join(code_buf), quote=False))
     return '\n'.join(out)
+
+
+# 详情页图片优先级：正文里的项目配图（GitHub raw 大图，一期几十张）统一降级懒加载 + 低优先级，
+# 让浏览器先把页面骨架、图标（favicon/星云导航图标）拉下来，再把带宽让给正文图片。
+RE_IMG_TAG = re.compile(r'<img\b[^>]*>', re.I)
+
+
+def lazy_images(s):
+    """给正文内所有 <img> 补 loading=lazy / decoding=async / fetchpriority=low（已有的属性不覆盖）。"""
+    def _fix(m):
+        tag = m.group(0)
+        add = []
+        for attr in ('loading="lazy"', 'decoding="async"', 'fetchpriority="low"'):
+            if not re.search(r'\b' + attr.split('=')[0] + r'\s*=', tag, re.I):
+                add.append(attr)
+        if not add:
+            return tag
+        body = tag[:-1].rstrip()          # 去掉结尾 '>'
+        if body.endswith('/'):            # 兼容 <img ... />
+            body = body[:-1].rstrip()
+        return body + ' ' + ' '.join(add) + '>'
+    return RE_IMG_TAG.sub(_fix, s)
+
+
+RE_TABLE_TAG = re.compile(r'<table\b.*?</table>', re.I | re.S)
+
+
+def wrap_tables(s):
+    """给每张表格包一层可横向滚动的容器。
+
+    月刊的「赞助」表格有多列 + 固定宽图，最小内容宽度约 820px，
+    在窄屏上会把整页撑出横向滚动条。包一层 overflow-x:auto 后，
+    只有表格自身横向滚动，页面布局不受影响。
+    已有 .tbl-wrap 包裹的跳过，避免重复套娃。
+    """
+    def _wrap(m):
+        tag = m.group(0)
+        start = m.start()
+        if s[max(0, start - 40):start].rstrip().endswith('<div class="tbl-wrap">'):
+            return tag
+        return '<div class="tbl-wrap">' + tag + '</div>'
+    return RE_TABLE_TAG.sub(_wrap, s)
 
 
 # ===== 管理界面认证：默认密码 888（ADMIN_TOKEN 可覆盖），本机也需登录 =====
@@ -1331,6 +1408,16 @@ def _issue_ym(n):
     return '%d.%02d' % (2016 + m // 12, m % 12 + 1)
 
 
+def _issue_total():
+    """已收录的月刊期数（取 md 目录里期数最大的那个），给右侧栏小贴士用。"""
+    try:
+        nums = [int(m.group()) for f in os.listdir(MD_DIR)
+                if MD_FILE_RE.match(f) for m in [re.search(r'\d+', f)] if m]
+    except OSError:
+        nums = []
+    return max(nums) if nums else 0
+
+
 def _md_repo_key(url):
     """md 项目链接 → owner/repo（小写）；兼容 hellogithub.com 的 target= 跳转。"""
     u = url or ''
@@ -1439,6 +1526,14 @@ def _icon_src(seed):
     return '/api/icon?url=' + quote(seed or '', safe='') + '&v=3'
 
 
+def _img_load_attrs(i):
+    """卡片图标的加载策略：首屏 8 张 eager + 同步解码（刷新时随文档一起出图，不闪），
+    其余懒加载，避免一次拉上百个图标。"""
+    if i <= 8:
+        return ' loading="eager" fetchpriority="high" decoding="sync"'
+    return ' loading="lazy" decoding="async"'
+
+
 def _fmt_num(n):
     """395365 → 395.4k，83014 → 83k（与首页卡片一致）。"""
     try:
@@ -1496,8 +1591,30 @@ def _stars_rows():
     return rows
 
 
+def _blind_pool(is_en=False):
+    """盲盒候选池（整站仓库）。结构与 assets/sidebar.js 的 item 一致。"""
+    out = []
+    for r in _stars_rows():
+        c = r['c'] or {}
+        name = ((c.get('en_name') or c.get('name')) if is_en else c.get('name')) or r['repo'].split('/')[-1]
+        desc = (((c.get('en_desc') or c.get('desc')) if is_en else c.get('desc')) or '')
+        desc = re.sub(r'\[([^\]]+)\]\([^)]+\)', r'\1', desc)   # 去掉 md 链接语法，只留文字
+        out.append({
+            'k': r['repo'],
+            'name': name,
+            'desc': desc[:150],
+            'cat': ((c.get('en_cat') if is_en else '') or c.get('cat') or ''),
+            'url': 'https://github.com/' + r['repo'],
+            'img': c.get('img') or '',
+            'low': (r['star'] or 0) < 1000,
+            'meta': ('#%s · %s · \u2605 %s' % (c.get('issue') or '', c.get('ym') or '', _fmt_num(r['star']))).strip(' ·'),
+        })
+    return out
+
+
 def _stars_filter_sort(rows, key='star', lo='', hi='', term=''):
-    """按收录时间区间 + 仓库名关键字过滤，再按当前排序键重排。
+    """按收录时间区间 + 关键字过滤，再按当前排序键重排。
+    关键字与首页搜索一致：项目名 / 简介 / 链接（github.com/owner/repo）/ 仓库名，中英文都搜。
     排序规则与旧前端逻辑一致：主键降序 → 次键降序 → 仓库名升序。"""
     term = (term or '').strip().lower()
     out = []
@@ -1507,14 +1624,94 @@ def _stars_filter_sort(rows, key='star', lo='', hi='', term=''):
             continue
         if hi and not (ym and ym <= hi):
             continue
-        if term and term not in r['repo'].lower():
-            continue
+        if term:
+            c = r.get('c') or {}
+            hay = ' '.join((r['repo'], r['repo'].split('/')[-1], 'github.com/' + r['repo'],
+                            c.get('name', ''), c.get('desc', ''), c.get('cat', ''),
+                            c.get('en_name', ''), c.get('en_desc', '')))
+            if term not in hay.lower():
+                continue
         out.append(r)
     if key == 'fork':
         out.sort(key=lambda x: (-x['fork'], -x['star'], x['repo']))
     else:
         out.sort(key=lambda x: (-x['star'], -x['fork'], x['repo']))
     return out
+
+
+def _one_liner(repo, it=None, is_en=False):
+    """右栏榜单 / 卡片悬停用的一句话概括。
+
+    优先 HelloGitHub 月刊里的中文简介（英文界面取 en_desc），没有再退回 GitHub 原始 desc；
+    去掉 md 链接语法与 HTML 标签，过长截断，保证塞进浏览器 tooltip 不撑爆。"""
+    try:
+        cards = repo_cards()
+        c = cards.get(repo.lower()) or cards.get(repo) or {}
+    except Exception:
+        c = {}
+    d = ((c.get('en_desc') if is_en else c.get('desc')) or '').strip()
+    if not d:
+        d = ((it or {}).get('desc') or '').strip()
+    d = re.sub(r'\[([^\]]+)\]\([^)]+\)', r'\1', d)
+    d = re.sub(r'<[^>]+>', '', d)
+    d = re.sub(r'\s+', ' ', d).strip()
+    if len(d) > 78:
+        d = d[:77].rstrip() + '…'
+    return d
+
+
+def _rank_payload(rows, n=8, is_en=False):
+    """右栏「排行榜」兜底数据：Star 榜前 n 名（日榜缺失时使用）。"""
+    out = []
+    for r in rows[:n]:
+        desc = _one_liner(r['repo'], None, is_en)
+        out.append({'label': r['repo'].split('/')[-1],
+                    'href': 'https://github.com/' + r['repo'],
+                    'stars': r['star'],
+                    'starsText': _fmt_num(r['star']),
+                    'title': (r['repo'] + ' \u00b7 ' + str(r['star']) + ' Stars'
+                              + (('\n' + desc) if desc else '')),
+                    'desc': desc})
+    return out
+
+
+def _side_rank(trending, is_en=False, fallback_rows=None):
+    """右栏「排行榜」卡片数据。
+
+    默认用 GitHub 日榜（**顺序与榜单页日榜完全一致**，即 GitHub 官方趋势排序，
+    不再按新增 Star 重排——否则和日榜 tab 里的名次对不上），**全量返回**，
+    前端固定 8 行可视、超出内部滚动；日榜缺失或为空时回退到「最近 3 个月」Star 榜前 8。
+    首屏 SSR 与 /api/side/rank 共用。"""
+    items = (trending.get('boards') or {}).get('daily') or []
+    out = []
+    for it in items:
+        repo = (it.get('repo') or '').strip()
+        if not repo:
+            continue
+        try:
+            g = int(it.get('growth') or 0)
+        except (TypeError, ValueError):
+            g = 0
+        desc = _one_liner(repo, it, is_en)
+        out.append({
+            'label': repo.split('/')[-1],
+            'href': 'https://github.com/' + repo,
+            'stars': g,
+            'starsText': '+' + _fmt_num(g),
+            # 悬停：第一行仓库 + 今日新增，第二行一句话概括
+            'title': repo + ' \u00b7 +' + str(g) + (' stars today' if is_en else ' Stars · 今日新增')
+                     + (('\n' + desc) if desc else ''),
+            'desc': desc,
+        })
+    if out:
+        return out
+    rows = fallback_rows
+    if rows is None:
+        rows = _stars_rows()
+        months = sorted({r['ym'] for r in rows if r['ym']}, reverse=True)
+        lo = _ym_minus(months[0], 2) if months else ''
+        rows = _stars_filter_sort(rows, 'star', lo)
+    return _rank_payload(rows, 8, is_en)
 
 
 def _stars_ui(lang):
@@ -1529,7 +1726,7 @@ def _stars_ui(lang):
         'theme': 'Toggle theme' if is_en else '切换主题',
         'lang': 'Switch language' if is_en else '切换语言',
         'langShort': '中' if is_en else 'EN',
-        'search': 'Filter by owner or repo…' if is_en else '按仓库名筛选…',
+        'search': 'Search name, description or link…' if is_en else '搜索项目名、简介、链接…',
         'clear': 'Clear' if is_en else '清除',
         'added': 'Added' if is_en else '收录时间',
         'all': 'All time' if is_en else '不限',
@@ -1561,6 +1758,8 @@ def _stars_ui(lang):
         'starsMonth': 'stars this month' if is_en else '本月新增',
         'updatedAt': 'Updated' if is_en else '更新于',
         'noTrending': 'Trending data unavailable yet. It will appear after the first scheduled fetch.' if is_en else '趋势数据暂未抓取，将在首次定时抓取后显示。',
+        'noMatch': 'No matching projects.' if is_en else '没有匹配的项目',
+        'hit': '{n} matched' if is_en else '命中 {n} 条',
     }
     # 图标用 sprite 复用：458 张卡片各内联一份 svg 会让页面膨胀到 1MB
     sprite = ('<svg width="0" height="0" style="position:absolute" aria-hidden="true">'
@@ -1636,13 +1835,13 @@ def _stars_cards_html(rows, is_en, T, IC, start=1):
         else:
             meta_owner = '<span class="ow">' + html.escape(owner) + '</span>'
         out.append(
-            '<div class="card' + (' top3' if i <= 3 else '') + '" data-k="' + html.escape(repo, quote=True)
+            '<div class="card' + (' top3 r' + str(i) if i <= 3 else '') + '" tabindex="0" role="link" data-k="' + html.escape(repo, quote=True)
             + '" data-s="' + str(r['star']) + '" data-f="' + str(r['fork'])
             + '" data-ym="' + ym + '">'
             + '<span class="rk">' + str(i) + '</span>'
             + '<div class="thumb" data-view="' + html.escape(view_url, quote=True)
             + '" title="' + html.escape(view_title, quote=True) + '">'
-            + '<img src="' + html.escape(_icon_src(seed), quote=True) + '" alt="" loading="lazy" '
+            + '<img src="' + html.escape(_icon_src(seed), quote=True) + '" alt=""' + _img_load_attrs(i) + ' '
             + 'onload="this.classList.add(\'ok\')"></div>'
             + '<div class="body"><div class="line1">'
             + '<a class="name" href="' + html.escape(gh_url, quote=True) + '" target="_blank" rel="noopener">'
@@ -1650,7 +1849,7 @@ def _stars_cards_html(rows, is_en, T, IC, start=1):
             + ('<span class="badge">' + html.escape(cat) + '</span>' if cat else '')
             + ('<span class="tagline">' + html.escape(tag) + '</span>' if tag else '')
             + '<button class="card-fav" data-fav="' + html.escape(repo.lower(), quote=True)
-            + '" title="' + save_label + '">' + fav_icon + '</button>'
+            + '" title="' + save_label + '" aria-label="' + save_label + '" aria-pressed="false">' + fav_icon + '</button>'
             + '</div>'
             + ('<div class="detail">' + _linkify_md(detail) + '</div>' if detail else '')
             + '<div class="meta">' + meta_owner + issue_html
@@ -1661,12 +1860,14 @@ def _stars_cards_html(rows, is_en, T, IC, start=1):
     return ''.join(out)
 
 
-def build_stars_page(lang='zh'):
+def build_stars_page(lang='zh', tab='all'):
     """公开的排行榜页（无需登录）：/stars?lang=zh|en。
     卡片式榜单，按 Star / Forks 排序，可按收录时间（快捷区间/自定义范围）筛选。
     首屏只 SSR 一页（PAGE_SIZE 条），其余滚动时由 /api/stars/page 追加；
     搜索 / 排序 / 时间筛选都转到服务端，避免把 4000+ 张卡片一次性塞进 HTML。
-    顶部 tab：所有仓库 / 日榜 / 周榜 / 月榜（GitHub 全网 Trending）。"""
+    顶部 tab：所有仓库 / 日榜 / 周榜 / 月榜（GitHub 全网 Trending）。
+    tab 由 ?tab= 或 Cookie hg-stars-tab 决定，服务端直接把该 tab 渲染成可见状态，
+    避免「先画所有仓库、脚本再切走」的闪屏。"""
     is_en, T, IC = _stars_ui(lang)
     sprite, star_icon, fork_icon = IC['sprite'], IC['star'], IC['fork']
     fav_icon, fav_icon_on = IC['fav'], IC['favOn']
@@ -1687,6 +1888,43 @@ def build_stars_page(lang='zh'):
     first_all = _stars_filter_sort(rows, 'star', default_lo)
     default_n = len(first_all)
     body = _stars_cards_html(first_all[:PAGE_SIZE], is_en, T, IC, 1)
+
+    # ===== 右侧信息栏数据（结构/吸顶/交互来自 assets/sidebar.js，与首页共用）=====
+    _boards = trending.get('boards') or {}
+    _n_daily = len(_boards.get('daily') or [])
+    _n_weekly = len(_boards.get('weekly') or [])
+    _n_monthly = len(_boards.get('monthly') or [])
+    _issues = _issue_total()
+    _gh_repo = '<a href="https://github.com/521xueweihan/HelloGitHub.git" target="_blank" rel="noopener">HelloGitHub</a>'
+    _gh_trend = ('<a href="https://github.com/trending?spoken_language_code=" target="_blank" rel="noopener">GitHub Trends</a>'
+                 if is_en else
+                 '<a href="https://github.com/trending?spoken_language_code=" target="_blank" rel="noopener">GitHub 趋势</a>')
+    if is_en:
+        _tips = 'Live data from {repo} ({n} issues, newest first) plus {trend} leaderboard.'.format(
+            repo=_gh_repo, n=_issues, trend=_gh_trend)
+        _stat_labels = ['repos', 'daily', 'weekly', 'monthly']
+    else:
+        _tips = '数据实时来自 {repo} 官方仓库 {n} 期月刊（按最新靠前）及 {trend} 榜单。'.format(
+            repo=_gh_repo, n=_issues, trend=_gh_trend)
+        _stat_labels = ['个仓库', '个日榜', '个周榜', '个月榜']
+    sidebar_cfg = {
+        'lang': 'en' if is_en else 'zh',
+        'stats': [
+            {'v': '{:,}'.format(total), 'l': _stat_labels[0]},
+            {'v': str(_n_daily), 'l': _stat_labels[1]},
+            {'v': str(_n_weekly), 'l': _stat_labels[2]},
+            {'v': str(_n_monthly), 'l': _stat_labels[3]},
+        ],
+        # 右栏排行榜：默认 GitHub 日榜（全量，前端 8 行可视 + 内部滚动）
+        # 日榜缺失时回退到「最近 3 个月」Star 榜前 8
+        'rank': _side_rank(trending, is_en, first_all),
+        'rankAll': '/stars?lang=' + ('en' if is_en else 'zh'),
+        'tipsHtml': _tips,
+        'rankHref': None,   # 本页就是榜单页，标题不再挂跳转
+        # 盲盒候选池：按需从接口取，避免把整站简介塞进首屏 HTML
+        'pool': '/api/blind/pool?lang=' + ('en' if is_en else 'zh'),
+    }
+    sidebar_json = json.dumps(sidebar_cfg, ensure_ascii=False).replace('</', '<\\/')
 
     opts = ['<option value="">' + T['all'] + '</option>']
     opts += ['<option value="' + m + '">' + m + '</option>' for m in months]
@@ -1727,12 +1965,16 @@ def build_stars_page(lang='zh'):
                 issue_html = ''
                 meta_owner = '<span class="ow">' + html.escape(owner) + '</span>'
             tb.append(
-                '<div class="card' + (' top3' if i <= 3 else '') + '" data-k="' + html.escape(repo, quote=True)
-                + '" data-s="' + str(stars) + '" data-f="0">'
+                '<div class="card' + (' top3 r' + str(i) if i <= 3 else '') + '" tabindex="0" role="link" data-k="' + html.escape(repo, quote=True)
+                + '" data-s="' + str(stars) + '" data-f="0"'
+                # data-q：搜索用的可匹配文本（中英文名/简介/分类/仓库），英文界面下也能搜中文
+                + ' data-q="' + html.escape(' '.join(x for x in (repo, rname, c.get('name'), c.get('desc'),
+                                                                 c.get('en_name'), c.get('en_desc'),
+                                                                 c.get('cat'), it.get('desc')) if x), quote=True) + '">'
                 + '<span class="rk">' + str(i) + '</span>'
                 + '<div class="thumb" data-view="' + html.escape(view_url, quote=True)
                 + '" title="' + html.escape(view_title, quote=True) + '">'
-                + '<img src="' + html.escape(_icon_src(seed), quote=True) + '" alt="" loading="lazy" '
+                + '<img src="' + html.escape(_icon_src(seed), quote=True) + '" alt=""' + _img_load_attrs(i) + ' '
                 + 'onload="this.classList.add(\'ok\')"></div>'
                 + '<div class="body"><div class="line1">'
                 + '<a class="name" href="' + html.escape(gh_url, quote=True) + '" target="_blank" rel="noopener">'
@@ -1741,7 +1983,7 @@ def build_stars_page(lang='zh'):
                 + ('<span class="badge lang">' + html.escape(lang_name) + '</span>' if lang_name else '')
                 + ('<span class="tagline">' + html.escape(tag) + '</span>' if tag else '')
                 + '<button class="card-fav" data-fav="' + html.escape(repo.lower(), quote=True)
-                + '" title="' + save_label + '">' + fav_icon + '</button>'
+                + '" title="' + save_label + '" aria-label="' + save_label + '" aria-pressed="false">' + fav_icon + '</button>'
                 + '</div>'
                 + ('<div class="detail">' + _linkify_md(detail) + '</div>' if detail else '')
                 + '<div class="meta">' + meta_owner + issue_html
@@ -1753,49 +1995,36 @@ def build_stars_page(lang='zh'):
         trending_html[since] = ''.join(tb)
 
     css = """
-:root{--bg:#f4f5f5;--surface:#fff;--border:#e5e6eb;--soft:#f0f1f2;--hover:#f7f8fa;--text:#252933;--muted:#6b707b;--faint:#9aa0ab;--primary:#1e80ff;--primary-soft:rgba(30,128,255,.10);--shadow:0 1px 2px rgba(0,0,0,.03);--shadow-hover:0 8px 24px rgba(30,128,255,.10)}
-html.dark{--bg:#0f1115;--surface:#1a1d24;--border:#343844;--soft:#262a34;--hover:#242832;--text:#f0f1f5;--muted:#b3b9c5;--faint:#9299a8;--primary:#5aa6ff;--primary-soft:rgba(90,166,255,.16);--shadow:none;--shadow-hover:0 8px 24px rgba(0,0,0,.35)}
+:root{--bg:#f4f5f5;--surface:#fff;--border:#e5e6eb;--border-hover:#b9cbe6;--soft:#f0f1f2;--hover:#f7f8fa;--text:#252933;--muted:#5a606b;--faint:#6e7481;--primary:#1e80ff;--primary-soft:rgba(30,128,255,.10);--primary-line:rgba(30,128,255,.28);--primary-hover:rgba(30,128,255,.06);--gold:#c9922f;--gold-line:#e8c987;--r-xs:6px;--r-sm:8px;--r-md:12px;--r-lg:16px;--r-pill:999px;--shadow:0 1px 2px rgba(0,0,0,.03);--shadow-hover:0 8px 24px rgba(30,128,255,.10)}
+html.dark{--bg:#0f1115;--surface:#1a1d24;--border:#343844;--border-hover:#4a5a70;--soft:#262a34;--hover:#242832;--text:#f0f1f5;--muted:#b3b9c5;--faint:#9aa2b1;--primary:#5aa6ff;--primary-soft:rgba(90,166,255,.16);--primary-line:rgba(90,166,255,.40);--primary-hover:rgba(90,166,255,.10);--gold:#e0b45c;--gold-line:#c9922f;--shadow:none;--shadow-hover:0 8px 24px rgba(0,0,0,.35)}
 *{box-sizing:border-box}
+:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+:focus:not(:focus-visible){outline:none}
+html{scrollbar-width:thin;scrollbar-color:#8b9099 transparent}
+html.dark{scrollbar-color:#606774 transparent}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
-/* 顶部栏：与首页一致 */
-.topbar{position:sticky;top:0;z-index:50;height:62px;background:var(--surface);border-bottom:1px solid var(--border);transition:transform .22s ease;will-change:transform}
-html.hd .topbar{transform:translateY(-100%)}
-.topbar-inner{max-width:1080px;margin:0 auto;padding:0 16px;height:100%;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:16px}
-.logo{display:flex;align-items:center;gap:9px;text-decoration:none;color:var(--text);justify-self:start}
-.logo-mark{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,#1e80ff,#61b5ff);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:18px;box-shadow:0 3px 10px rgba(30,128,255,.28)}
-.logo-text h1{font-size:17px;font-weight:750;line-height:1.15;margin:0}
-.logo-text span{display:block;font-size:10.5px;color:var(--faint);line-height:1.2}
-.topsearch{width:430px;max-width:100%;position:relative;justify-self:center}
-.topsearch>svg{position:absolute;left:13px;top:10px;color:var(--faint);pointer-events:none}
-.topsearch input{width:100%;height:38px;border-radius:19px;border:1px solid transparent;background:var(--bg);padding:0 52px 0 40px;color:var(--text);font-size:13.5px;outline:none;transition:all .16s}
-.topsearch input:focus{background:var(--surface);border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-soft)}
-.topsearch input::placeholder{color:var(--faint)}
-.kbd{position:absolute;right:13px;top:10px;font-size:11px;color:var(--faint);border:1px solid var(--border);border-radius:5px;padding:0 6px;background:var(--surface);line-height:17px;pointer-events:none}
-.topsearch.has-val .kbd{display:none}
-.clear-btn{position:absolute;right:15px;top:50%;transform:translateY(-50%);width:16px;height:16px;border:none;background:transparent;color:var(--faint);cursor:pointer;display:none;align-items:center;justify-content:center;padding:0;line-height:1;transition:color .12s}
-.clear-btn:hover{color:var(--primary)}
-.clear-btn.show{display:flex}
-.topactions{justify-self:end;display:flex;align-items:center;gap:9px}
-.home-btn{height:34px;width:34px;display:inline-flex;align-items:center;justify-content:center;border-radius:9px;background:var(--primary-soft);color:var(--primary);text-decoration:none;border:1px solid transparent}
-.home-btn:hover{border-color:var(--primary)}
-.tbtn{height:34px;min-width:36px;padding:0 12px;background:var(--surface);color:var(--muted);cursor:pointer;font-size:13px;display:flex;align-items:center;justify-content:center;border:1px solid var(--border);border-radius:8px;text-decoration:none}
-.tbtn:hover{color:var(--primary);border-color:var(--primary);background:var(--primary-soft)}
-.tbtn svg{width:16px;height:16px}
-.tbtn.lang{padding:0 13px;font-weight:500}
+/* 顶部栏样式统一在 /assets/header.css（三页共用）*/
 /* 工具条 */
-.wrap{max-width:1080px;margin:0 auto;padding:0 16px 34px}
+.wrap{max-width:1360px;margin:0 auto;padding:22px 26px 70px}
+/* 主列 + 右侧信息栏：宽度/间距与首页完全一致 */
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 276px;grid-template-areas:"main right";gap:22px;align-items:start}
+.layout>main{grid-area:main;min-width:0}
+.layout>.right{grid-area:right;min-width:0}
+@media(max-width:1180px){.layout{grid-template-columns:minmax(0,1fr);grid-template-areas:"main" "right"}}
+@media(max-width:860px){.wrap{padding:12px 12px 60px}.layout{gap:14px}}
 /* 榜单 tab：与工具条合并为一行，左侧胶囊组 */
 .tabs{display:flex;align-items:center;gap:4px;flex:none}
-.tab{height:30px;padding:0 13px;display:inline-flex;align-items:center;gap:6px;border:1px solid transparent;background:transparent;color:var(--muted);font:600 13px/1 inherit;border-radius:999px;cursor:pointer;transition:background .14s,color .14s,border-color .14s;white-space:nowrap}
-.tab:hover{color:var(--primary);background:var(--primary-soft)}
-.tab.on{background:var(--primary);color:#fff;box-shadow:0 4px 14px rgba(30,128,255,.26)}
-html.dark .tab.on{background:var(--primary);color:#fff}
+.tab{height:30px;padding:0 13px;display:inline-flex;align-items:center;gap:6px;border:1px solid transparent;background:transparent;color:var(--muted);font:400 13px/1 inherit;border-radius:999px;cursor:pointer;transition:background .14s,color .14s,border-color .14s;white-space:nowrap}
+.tab:hover{color:var(--primary);background:var(--primary-hover)}
+.tab.on{background:var(--primary-soft);color:var(--primary);border-color:var(--primary-line)}
+html.dark .tab.on{background:var(--primary-soft);color:var(--primary);border-color:var(--primary-line)}
 .tab .cnt{font-size:11px;font-weight:500;opacity:.7}
 .tab.on .cnt{opacity:.85}
 /* trending 榜单信息：与工具条同一行，靠右 */
 .tr-info{margin-left:auto;color:var(--faint);font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .tr-info b{color:var(--muted);font-weight:600}
-.tr-empty{background:var(--surface);border-radius:12px;text-align:center;color:var(--muted);padding:48px 20px;font-size:13px}
+.tr-empty{background:var(--surface);text-align:center;color:var(--muted);padding:48px 20px;font-size:13px}
 .view[hidden]{display:none}
 /* 工具条内被 JS 隐藏的控件（覆盖 .seg 等的 display 值） */
 .bar [hidden]{display:none}
@@ -1806,7 +2035,7 @@ html.dark .meta .stat.grow{color:#5aa6ff}
 .badge.lang{background:var(--soft);color:var(--muted);font-weight:500}
 /* 吸顶工具条：白色面板，与首页 center-head 一致 */
 .bar{position:sticky;top:62px;transition:top .22s ease;z-index:40;display:flex;align-items:center;gap:10px;flex-wrap:nowrap;
-  background:var(--surface);padding:10px 14px;margin:12px 0 14px;border-radius:12px;box-shadow:var(--shadow)}
+  background:var(--surface);padding:11px 16px;margin:0 0 14px;box-shadow:var(--shadow)}
 /* 中屏收紧：隐藏“收录时间”文字标签，给右侧统计留位置 */
 @media (max-width:1120px){.sort-btn .lb{display:none}}
 /* 窄屏（手机）才允许换行，宽屏保持单行 */
@@ -1814,14 +2043,14 @@ html.dark .meta .stat.grow{color:#5aa6ff}
 html.hd .bar{top:0}
 .seg{display:inline-flex;gap:8px;flex:none}
 .seg button{height:30px;padding:0 13px;border:1px solid var(--border);background:var(--surface);color:var(--muted);
-  font:600 12.5px/1 inherit;border-radius:15px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;
+  font:400 12.5px/1 inherit;border-radius:var(--r-pill);cursor:pointer;display:inline-flex;align-items:center;gap:6px;
   transition:border-color .12s,color .12s,background-color .12s}
 .seg button:hover{border-color:var(--primary);color:var(--primary)}
-.seg button.on{background:var(--primary-soft);border-color:var(--primary);color:var(--primary)}
+.seg button.on{background:var(--primary-soft);border-color:var(--primary-line);color:var(--primary)}
 .seg button svg{width:12px;height:12px}
 .seg button .si{width:12px;height:12px}
 .dsel{position:relative;flex:none}
-.sort-btn{height:30px;display:inline-flex;align-items:center;gap:7px;padding:0 12px;background:var(--surface);border:1px solid var(--border);border-radius:15px;color:var(--text);font-size:12.5px;cursor:pointer;outline:none;transition:border-color .15s,color .15s}
+.sort-btn{height:30px;display:inline-flex;align-items:center;gap:7px;padding:0 12px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-pill);color:var(--text);font-size:12.5px;cursor:pointer;outline:none;transition:border-color .15s,color .15s}
 .sort-btn:hover{border-color:var(--primary);color:var(--primary)}
 .sort-btn[aria-expanded="true"]{border-color:var(--primary)}
 .sort-btn[aria-expanded="true"] .ico{color:var(--primary)}
@@ -1829,7 +2058,7 @@ html.hd .bar{top:0}
 .sort-btn .caret{width:9px;height:9px;color:var(--faint);transition:transform .18s}
 .sort-btn[aria-expanded="true"] .caret{transform:rotate(180deg)}
 .sort-btn .lb{color:var(--faint);font-size:11.5px}
-.sort-menu{position:absolute;top:calc(100% + 7px);left:0;min-width:212px;padding:5px;background:var(--surface);border:1px solid var(--border);border-radius:11px;box-shadow:0 10px 32px rgba(0,0,0,.14);z-index:60}
+.sort-menu{position:absolute;top:calc(100% + 7px);left:0;min-width:212px;padding:5px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:0 10px 32px rgba(0,0,0,.14);z-index:60}
 .sort-menu[hidden]{display:none}
 /* 最右侧下拉：向左展开，避免贴边溢出 */
 .sort-menu.r{left:auto;right:0}
@@ -1837,48 +2066,60 @@ html.hd .bar{top:0}
 .sort-opt svg{width:13px;height:13px;flex:0 0 13px}
 /* 排序：按钮宽度固定（Star/Forks 切换不跳动），菜单与按钮同宽 */
 #sortLabel{display:inline-block;min-width:38px;text-align:left}
-#sortMenu{width:100%;min-width:0}
+/* 排序按钮：对齐首页那枚小号按钮（88×30、r-sm 圆角、12px 字号、无文字标签） */
+#sortBtn{width:88px;height:30px;box-sizing:border-box;padding:0 8px;gap:5px;font-size:12px;border-radius:var(--r-sm)}
+#sortBtn #sortLabel{min-width:0;flex:1 1 auto}
+#sortBtn .caret{margin-left:auto}
+#sortBtn #sortIco svg{width:13px;height:13px}
+#sortMenu{width:112px;min-width:0}
 /* 排序按钮左侧图标随当前排序切换：Star ↔ Forks */
 #sortIco{display:inline-flex;align-items:center;flex:0 0 12px}
 #sortIco .icof{display:none}
 #sortBtn.fork .icos{display:none}
 #sortBtn.fork .icof{display:inline-flex}
 .sort-menu::before{content:"";position:absolute;top:-5px;left:18px;width:9px;height:9px;background:var(--surface);border-left:1px solid var(--border);border-top:1px solid var(--border);transform:rotate(45deg)}
-.sort-opt{display:flex;align-items:center;gap:9px;height:32px;padding:0 9px;border-radius:7px;color:var(--text);font-size:12.5px;cursor:pointer;white-space:nowrap}
-.sort-opt:hover{background:var(--primary-soft)}
-.sort-opt.on{background:var(--primary-soft);color:var(--primary);font-weight:600}
+.sort-opt{display:flex;align-items:center;gap:9px;height:32px;padding:0 9px;border-radius:var(--r-sm);color:var(--text);font-size:12.5px;cursor:pointer;white-space:nowrap;transition:background-color .12s,color .12s}
+.sort-opt:hover{background:var(--primary-hover)}
+.sort-opt.on{background:var(--primary-soft);color:var(--primary)}
 .sort-sep{height:1px;background:var(--border);margin:4px 6px}
 .range-custom{padding:2px 8px 6px}
 .rc-lb{font-size:11px;color:var(--faint);margin:0 0 5px 1px}
 .rc-row{display:flex;align-items:center;gap:6px}
 .rc-row .sep{color:var(--faint);font-size:12px}
-.range-custom select{flex:1;min-width:0;height:28px;padding:0 6px;border:1px solid var(--border);border-radius:7px;background:var(--surface);color:var(--text);font-size:12px;cursor:pointer;outline:none}
+.range-custom select{flex:1;min-width:0;height:28px;padding:0 6px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);color:var(--text);font-size:12px;cursor:pointer;outline:none}
 .range-custom select:focus{border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-soft)}
-.bar input{flex:1;min-width:170px;height:32px;padding:0 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font-size:13px;outline:none}
+.bar input{flex:1;min-width:170px;height:32px;padding:0 12px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);color:var(--text);font-size:13px;outline:none}
 .bar input:focus{border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-soft)}
 .result{color:var(--muted);font-size:12px;margin-left:auto;white-space:nowrap;font-variant-numeric:tabular-nums;min-width:0;overflow:hidden;text-overflow:ellipsis}
 /* 卡片：与首页一致 */
 .cards{display:flex;flex-direction:column;gap:12px}
-.card{position:relative;background:var(--surface);padding:16px 18px;display:flex;gap:14px;cursor:pointer;transition:all .18s;box-shadow:var(--shadow);border-radius:12px}
+.card{position:relative;background:var(--surface);padding:16px 18px;display:flex;gap:14px;cursor:pointer;transition:box-shadow .18s,transform .18s;box-shadow:var(--shadow)}
 .card[hidden]{display:none}
 .card:hover{box-shadow:var(--shadow-hover);transform:translateY(-1px)}
 .card:hover .name{color:var(--primary)}
-.rk{flex:0 0 26px;width:26px;display:flex;align-items:center;justify-content:flex-end;font-size:15px;font-weight:700;color:var(--faint);font-variant-numeric:tabular-nums;line-height:1}
+.rk{flex:0 0 26px;width:26px;display:flex;align-items:flex-start;justify-content:flex-end;padding-top:3px;font-size:15px;font-weight:700;color:var(--faint);font-variant-numeric:tabular-nums;line-height:1.4}
 .card.top3 .rk{color:var(--primary)}
-.thumb{width:86px;height:86px;flex:0 0 86px;overflow:hidden;border-radius:10px;background:var(--soft);display:flex;align-items:center;justify-content:center;position:relative;text-decoration:none}
-.thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;opacity:0;transition:opacity .3s ease}
-.thumb img.ok{opacity:1}
+/* 前三名：金/银/铜之外按「红-橙红-橙」递进，和站点主色区分开 */
+.card.r1 .rk{color:#f5333f}
+.card.r2 .rk{color:#fa7a1e}
+.card.r3 .rk{color:#fda531}
+html.dark .card.r1 .rk{color:#ff6169}
+html.dark .card.r2 .rk{color:#ff9245}
+html.dark .card.r3 .rk{color:#ffbc66}
+.thumb{width:86px;height:86px;flex:0 0 86px;overflow:hidden;border-radius:var(--r-md);background:var(--soft);display:flex;align-items:center;justify-content:center;position:relative;text-decoration:none}
+.thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 .body{flex:1;min-width:0}
-.line1{display:flex;align-items:center;gap:9px;flex-wrap:nowrap}
-.name{color:var(--text);font-size:16.5px;font-weight:700;text-decoration:none;white-space:nowrap;flex-shrink:0}
+.line1{display:flex;align-items:center;gap:9px;flex-wrap:nowrap;min-width:0}
+.name{color:var(--text);font-size:16.5px;font-weight:700;text-decoration:none;white-space:nowrap;
+  flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .name:hover{color:var(--primary)}
 .badge{font-size:11px;padding:2px 8px;border-radius:5px;background:var(--primary-soft);color:var(--primary);white-space:nowrap;font-weight:500;flex-shrink:0}
 .tagline{color:var(--text);font-size:14px;font-weight:600;line-height:1.5;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.card-fav{margin-left:auto;width:24px;height:24px;border:1px solid var(--border);border-radius:6px;background:transparent;color:var(--faint);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex:0 0 24px;padding:0}
+.card-fav{margin-left:auto;width:24px;height:24px;border:1px solid var(--border);border-radius:var(--r-xs);background:transparent;color:var(--faint);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex:0 0 24px;padding:0}
 .card-fav svg{width:13px;height:13px}
-.card-fav:hover{color:#c9922f}
-.card-fav.on{color:#c9922f;border-color:#e8c987;background:transparent}
-html.dark .card-fav.on{color:#e0b45c;border-color:#c9922f}
+.card-fav:hover{color:var(--gold)}
+.card-fav.on{color:var(--gold);border-color:var(--gold-line);background:transparent}
+html.dark .card-fav.on{color:var(--gold);border-color:var(--gold)}
 .detail{color:var(--muted);font-size:13px;line-height:1.6;margin-top:5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .detail a{color:var(--primary);text-decoration:none}
 .detail a:hover{text-decoration:underline}
@@ -1895,16 +2136,15 @@ html.dark .card-fav.on{color:#e0b45c;border-color:#c9922f}
 .meta .stat{display:inline-flex;align-items:center;gap:3px;color:var(--muted);font-variant-numeric:tabular-nums;line-height:1}
 .meta .stat svg{width:12px;height:12px;flex:0 0 12px}
 .si{width:12px;height:12px;flex:0 0 12px;display:inline-block;vertical-align:-1px}
-.meta .stat.star{color:#c9922f}
-html.dark .meta .stat.star{color:#e0b45c}
+.meta .stat.star{color:var(--gold)}
 .to-top{position:fixed;right:26px;bottom:28px;z-index:60;width:42px;height:42px;border-radius:50%;
   background:var(--surface);border:1px solid var(--border);color:var(--muted);cursor:pointer;
   display:flex;align-items:center;justify-content:center;box-shadow:0 4px 16px rgba(0,0,0,.12);
-  opacity:0;visibility:hidden;transform:translateY(8px);transition:.2s}
+  opacity:0;visibility:hidden;transform:translateY(8px);transition:opacity .2s,visibility .2s,transform .2s}
 .to-top.show{opacity:1;visibility:visible;transform:none}
 .to-top:hover{color:var(--primary);border-color:var(--primary);background:var(--primary-soft)}
 .to-top svg{width:19px;height:19px}
-.empty{background:var(--surface);border-radius:12px;text-align:center;color:var(--muted);padding:64px 20px;font-size:13px}
+.empty{background:var(--surface);text-align:center;color:var(--muted);padding:64px 20px;font-size:13px}
 .empty[hidden]{display:none}
 .more{display:block;margin:20px auto 48px;padding:9px 30px;border:1px solid var(--border);background:var(--surface);color:var(--muted);border-radius:999px;font:inherit;font-size:13px;cursor:pointer;transition:color .18s,border-color .18s}
 .more[hidden]{display:none}
@@ -1913,22 +2153,33 @@ html.dark .meta .stat.star{color:#e0b45c}
 /* 图标/原图查看：与首页一致 */
 .imgview{position:fixed;inset:0;z-index:999;background:rgba(10,14,22,.82);display:flex;align-items:center;justify-content:center;backdrop-filter:blur(4px)}
 .imgview.hide{display:none}
-.imgview img{max-width:min(92vw,1100px);max-height:88vh;object-fit:contain;border-radius:12px;box-shadow:0 12px 48px rgba(0,0,0,.45);opacity:0;transition:opacity .25s ease;cursor:zoom-out}
+.imgview img{max-width:min(92vw,1100px);max-height:88vh;object-fit:contain;border-radius:var(--r-md);box-shadow:0 12px 48px rgba(0,0,0,.45);opacity:0;transition:opacity .25s ease;cursor:zoom-out}
 .imgview img.ok{opacity:1}
 .imgview.loading::before{content:'';position:absolute;width:36px;height:36px;border:3px solid rgba(255,255,255,.25);border-top-color:#fff;border-radius:50%;animation:imgview-spin .8s linear infinite}
 @keyframes imgview-spin{to{transform:rotate(360deg)}}
 .imgview-close{position:fixed;top:18px;right:22px;width:40px;height:40px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.12);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:background .15s}
 .imgview-close:hover{background:rgba(255,255,255,.25)}
 @media(max-width:720px){
-  .topsearch{width:100%}
-  .logo-text{display:none}
-  .kbd{display:none}
   .card{padding:13px;gap:11px}
   .rk{flex-basis:20px;width:20px;font-size:13.5px}
   .thumb{width:72px;height:72px;flex-basis:72px}
   .name{font-size:15px}
   .tagline{display:none}
   .detail{-webkit-line-clamp:2}
+}
+/* 小屏再收一档：保证长仓库名 + 分类标签 + 收藏按钮都能留在视口内 */
+@media(max-width:480px){
+  .card{padding:12px 11px;gap:10px}
+  .rk{flex-basis:16px;width:16px;font-size:12.5px}
+  .thumb{width:58px;height:58px;flex-basis:58px}
+  .name{font-size:14px}
+  .badge{font-size:10px;padding:1px 5px}
+  .card-fav{width:22px;height:22px;flex-basis:22px}
+  .meta{gap:8px;font-size:11px}
+  .meta .stats{gap:8px}
+  /* 4 个 tab 横排总宽 336px，320/360 机型会溢出，允许换行 */
+  .tabs{flex-wrap:wrap;gap:3px;flex:1 1 100%}
+  .tab{padding:0 10px;font-size:12.5px}
 }
 """
 
@@ -1937,12 +2188,8 @@ html.dark .meta .stat.star{color:#e0b45c}
   var d=document.documentElement;
   try{if(localStorage.getItem('hg-theme')==='dark')d.classList.add('dark')}catch(e){}
   var tb=document.getElementById('themeBtn');
-  function icon(dark){
-    if(!tb)return;
-    tb.innerHTML=dark
-      ?'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M13.5 10.2A6 6 0 0 1 5.8 2.5a6 6 0 1 0 7.7 7.7z"/></svg>'
-      :'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="3.2"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2M3.2 3.2l1.4 1.4M11.4 11.4l1.4 1.4M12.8 3.2l-1.4 1.4M4.6 11.4l-1.4 1.4"/></svg>';
-  }
+  /* 图标统一由 /assets/header.js 绘制：light=月亮、dark=太阳（与首页一致） */
+  function icon(dark){ if(window.HGTheme)HGTheme.icon(dark); }
   icon(d.classList.contains('dark'));
   if(tb)tb.onclick=function(){
     var dark=d.classList.toggle('dark');icon(dark);
@@ -2101,22 +2348,57 @@ html.dark .meta .stat.star{color:#e0b45c}
     if(sortBtn)sortBtn.classList.toggle('fork',key==='fork');
     if(sortMenu)[].forEach.call(sortMenu.querySelectorAll('.sort-opt'),function(o){
       o.classList.toggle('on',o.getAttribute('data-key')===key)});
+    if(window.__syncSortA11y)window.__syncSortA11y(sortMenu.querySelector('.sort-opt.on'));
     if(fire){apply();saveView()}
   }
   function openSort(on){
     if(!sortMenu)return;
     sortMenu.hidden=!on;
     if(sortBtn)sortBtn.setAttribute('aria-expanded',on?'true':'false');
+    if(on){
+      var cur=sortMenu.querySelector('.sort-opt.on')||sortMenu.querySelector('.sort-opt');
+      if(cur)setTimeout(function(){cur.focus()},0);
+    }
+  }
+  /* 下拉菜单无障碍：role=menu + menuitemradio，↑↓ 移动、Enter/Space 选中、Esc 关闭。
+     排序菜单与收录时间菜单结构相同，抽成一份共用。 */
+  function initMenuA11y(menu,closeFn,afterPick){
+    if(!menu)return null;
+    var opts=[].slice.call(menu.querySelectorAll('.sort-opt'));
+    menu.setAttribute('role','menu');
+    opts.forEach(function(o,i){
+      o.setAttribute('role','menuitemradio');
+      o.setAttribute('tabindex','-1');
+      o.addEventListener('keydown',function(e){
+        if(e.key==='Enter'||e.key===' '){e.preventDefault();o.click();}
+        else if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+          e.preventDefault();
+          var nx=opts[(i+(e.key==='ArrowDown'?1:-1)+opts.length)%opts.length];
+          if(nx){opts.forEach(function(x){x.setAttribute('tabindex','-1')});nx.setAttribute('tabindex','0');nx.focus();}
+        }else if(e.key==='Escape'){e.preventDefault();closeFn();if(sortBtn)sortBtn.focus();}
+      });
+    });
+    return function(activeOpt){
+      opts.forEach(function(o){
+        var on=(o===activeOpt);
+        o.setAttribute('aria-checked',on?'true':'false');
+        o.setAttribute('tabindex',on?'0':'-1');
+      });
+      if(afterPick)afterPick();
+    };
   }
   if(sortBtn){
     sortBtn.onclick=function(e){e.stopPropagation();openSort(sortMenu.hidden)};
     sortMenu.addEventListener('click',function(e){
       var o=e.target.closest('.sort-opt');
-      if(o){setSort(o.getAttribute('data-key'),true);openSort(false)}
+      if(o){setSort(o.getAttribute('data-key'),true);openSort(false);sortBtn.focus()}
       e.stopPropagation();
     });
     document.addEventListener('click',function(e){if(!sortMenu.hidden&&!sortMenu.contains(e.target))openSort(false)});
     document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!sortMenu.hidden)openSort(false)});
+    var syncSortA11y=initMenuA11y(sortMenu,function(){openSort(false)});
+    if(syncSortA11y)syncSortA11y(sortMenu.querySelector('.sort-opt.on')||sortMenu.querySelector('.sort-opt'));
+    window.__syncSortA11y=syncSortA11y;
   }
   /* 搜索框（顶部栏）：清除按钮 / `/` 聚焦 / 结果计数 */
   var clearQ=document.getElementById('clearQ'), sbox=q&&q.parentNode;
@@ -2131,8 +2413,9 @@ html.dark .meta .stat.star{color:#e0b45c}
   });
   if(q)q.addEventListener('input',function(){
     saveView();syncClear();
+    filterTrending(q.value);                      /* 日/周/月榜：本地即时过滤 */
     clearTimeout(qTimer);
-    qTimer=setTimeout(function(){apply()},220);   /* 防抖：打到服务端过滤 */
+    qTimer=setTimeout(function(){apply()},220);   /* 防抖：所有仓库打到服务端过滤 */
   });
   /* 返回顶部 */
   var toTop=document.getElementById('toTop');
@@ -2176,13 +2459,15 @@ html.dark .meta .stat.star{color:#e0b45c}
   var FAV_ICO_OFF='__FAV_OFF__', FAV_ICO_ON='__FAV_ON__';
   function fnum(n){
     n=+n||0;
-    return n>=1e6?(n/1e6).toFixed(1).replace(/\.0$/,'')+'m':n>=1000?(n/1000).toFixed(1).replace(/\.0$/,'')+'k':String(n);
+    return n>=1e6?(n/1e6).toFixed(1).replace(/[.]0$/,'')+'m':n>=1000?(n/1000).toFixed(1).replace(/[.]0$/,'')+'k':String(n);
   }
   function syncFavBtns(){
     [].forEach.call(document.querySelectorAll('.cards .card-fav'),function(b){
       var on=!!FAVS[b.dataset.fav];
       b.classList.toggle('on',on);
       b.title=on?'__UNSAVE__':'__SAVE__';
+      b.setAttribute('aria-pressed',on?'true':'false');
+      b.setAttribute('aria-label',on?'__UNSAVE__':'__SAVE__');
       b.innerHTML=on?FAV_ICO_ON:FAV_ICO_OFF;
     });
   }
@@ -2244,10 +2529,34 @@ html.dark .meta .stat.star{color:#e0b45c}
   var TR_INFO=__TR_INFO__;
   var barRes=document.getElementById('result'),barTr=document.getElementById('trInfo'),
       barRng=document.getElementById('dsel'),barSeg=document.getElementById('seg');
+  var HIT_LABEL=__T_HIT__, curTab='all', trHit={};
+  /* trending（日/周/月）是 SSR 整份渲染的，搜索直接在这份 DOM 上过滤：
+     与首页同一口径——项目名 / 简介 / 链接 / 仓库名，中英文都命中 */
+  function filterTrending(term){
+    term=(term||'').trim().toLowerCase();
+    trHit={};
+    ['daily','weekly','monthly'].forEach(function(v){
+      var box=document.getElementById('view-'+v); if(!box)return;
+      var cards=box.querySelectorAll('.cards .card'), hit=0;
+      [].forEach.call(cards,function(c){
+        var k=c.getAttribute('data-k')||'';
+        var hay=((c.textContent||'')+' '+(c.getAttribute('data-q')||'')+' '+k+' github.com/'+k).toLowerCase();
+        var ok=!term||hay.indexOf(term)>=0;
+        c.hidden=!ok; if(ok)hit++;
+      });
+      trHit[v]=hit;
+      var note=document.getElementById('trEmpty-'+v);
+      if(note)note.hidden=!(term&&cards.length&&!hit);
+    });
+    if(barTr&&curTab!=='all'){
+      barTr.innerHTML=(TR_INFO[curTab]||'')+(term?(' · '+HIT_LABEL.replace('{n}',trHit[curTab])):'');
+    }
+  }
   function switchTab(name){
     if(!tabsWrap)return;
+    curTab=name;
     var isAll=(name==='all');
-    [].forEach.call(tabsWrap.querySelectorAll('.tab'),function(t){t.classList.toggle('on',t.getAttribute('data-tab')===name)});
+    [].forEach.call(tabsWrap.querySelectorAll('.tab'),function(t){var on=t.getAttribute('data-tab')===name;t.classList.toggle('on',on);t.setAttribute('aria-selected',on?'true':'false')});
     ['all','daily','weekly','monthly'].forEach(function(v){
       var el=document.getElementById('view-'+v);
       if(el)el.hidden=(v!==name);
@@ -2257,7 +2566,12 @@ html.dark .meta .stat.star{color:#e0b45c}
     if(barRng)barRng.hidden=!isAll;
     if(barSeg)barSeg.hidden=!isAll;
     if(barTr){barTr.hidden=isAll;if(!isAll)barTr.innerHTML=TR_INFO[name]||''}
-    try{localStorage.setItem('hg-stars-tab',name)}catch(e){}
+    /* 切换榜单时保持搜索条件生效（trending 侧在本地过滤） */
+    filterTrending(q?q.value:'');
+    try{
+      localStorage.setItem('hg-stars-tab',name);
+      document.cookie='hg-stars-tab='+name+'; Path=/; Max-Age=31536000; SameSite=Lax';
+    }catch(e){}
   }
   if(tabsWrap){
     tabsWrap.addEventListener('click',function(e){
@@ -2268,13 +2582,21 @@ html.dark .meta .stat.star{color:#e0b45c}
     });
   }
   /* 恢复上次的 tab（默认 all）；支持 ?tab=daily|weekly|monthly 深链 */
-  var savedTab='all';
+  var savedTab=__INIT_TAB__;
   try{
     var qsTab=(location.search.match(/[?&]tab=(all|daily|weekly|monthly)/)||[])[1];
-    savedTab=qsTab||localStorage.getItem('hg-stars-tab')||'all';
+    /* Cookie 由 switchTab 写入，服务端据此把首屏直接渲染成该 tab（避免 F5 闪一下） */
+    var ckTab=(document.cookie.match(/(?:^|; )hg-stars-tab=(all|daily|weekly|monthly)/)||[])[1];
+    savedTab=qsTab||ckTab||localStorage.getItem('hg-stars-tab')||__INIT_TAB__;
   }catch(e){}
   if(['all','daily','weekly','monthly'].indexOf(savedTab)<0)savedTab='all';
   switchTab(savedTab);
+  /* F5 / 刷新一律回到页首：浏览器自动恢复滚动位置已在 PREFS_BOOT_JS 关掉，
+     这里再兜底一次（含图片/异步数据撑高页面后的那次 load 回调） */
+  if(!location.hash){
+    window.scrollTo(0,0);
+    window.addEventListener('load',function(){if(!location.hash)window.scrollTo(0,0)});
+  }
   /* 收藏/点击/图标查看/官网：同时作用于所有仓库与 trending 卡片 */
   [].forEach.call(document.querySelectorAll('.cards'),function(container){
     container.addEventListener('click',function(e){
@@ -2303,6 +2625,13 @@ html.dark .meta .stat.star{color:#e0b45c}
       var c=e.target.closest('.card');
       if(c&&c.dataset.k)window.open('https://github.com/'+c.dataset.k,'_blank','noopener');
     });
+    /* 键盘激活：卡片可 Tab 聚焦，Enter/Space 等同点击 */
+    document.addEventListener('keydown',function(e){
+      if(e.key!=='Enter'&&e.key!==' ')return;
+      if(e.target.closest&&e.target.closest('a,button,input,select,textarea'))return;
+      var c=e.target.closest&&e.target.closest('.card[tabindex]');
+      if(c&&c.dataset.k){e.preventDefault();window.open('https://github.com/'+c.dataset.k,'_blank','noopener')}
+    });
   });
 })();
 """
@@ -2313,6 +2642,19 @@ html.dark .meta .stat.star{color:#e0b45c}
         tr_info[_k] = ('<b>' + T['trending'] + ' · ' + _lb + '</b> · '
                        + T['updatedAt'] + ' ' + _tr_upd)
 
+    # 初始 tab：服务端就把该 tab 渲染成选中/可见状态（配合 Cookie hg-stars-tab，F5 不再闪）
+    _tab_defs = (('all', T['tabAll'], total),
+                 ('daily', T['tabDaily'], len((trending.get('boards') or {}).get('daily') or [])),
+                 ('weekly', T['tabWeekly'], len((trending.get('boards') or {}).get('weekly') or [])),
+                 ('monthly', T['tabMonthly'], len((trending.get('boards') or {}).get('monthly') or [])))
+    tabs_html = ''.join(
+        '<button type="button" class="tab' + (' on' if _k == tab else '') + '" role="tab" aria-selected="'
+        + ('true' if _k == tab else 'false') + '" data-tab="' + _k + '">' + _lb
+        + '<span class="cnt">' + str(_n) + '</span></button>'
+        for _k, _lb, _n in _tab_defs)
+    hid_all = '' if tab == 'all' else ' hidden'
+    hid_tr = ' hidden' if tab == 'all' else ''
+
     js = (js.replace('__TOTAL__', str(total))
             .replace('__DEF_N__', str(default_n))
             .replace('__SSR_SIG__', json.dumps('star|' + default_preset + '|' + default_lo + '||'))
@@ -2322,6 +2664,8 @@ html.dark .meta .stat.star{color:#e0b45c}
             .replace('__SPAN__', json.dumps(span, ensure_ascii=False))
             .replace('__RESULT__', json.dumps(T['result'], ensure_ascii=False))
             .replace('__TR_INFO__', json.dumps(tr_info, ensure_ascii=False))
+            .replace('__T_HIT__', json.dumps(T['hit'], ensure_ascii=False))
+            .replace('__INIT_TAB__', json.dumps(tab))
             .replace('__T_ALL__', json.dumps(T['all'], ensure_ascii=False))
             .replace('__T_M3__', json.dumps(T['m3'], ensure_ascii=False))
             .replace('__T_Y1__', json.dumps(T['y1'], ensure_ascii=False))
@@ -2346,43 +2690,52 @@ html.dark .meta .stat.star{color:#e0b45c}
             + PREFS_BOOT_JS + favicon +
             '<title>' + T['title'] + ' · HelloGitHub</title>'
             '<style>' + css + '</style>'
+            # 顶部栏：三页共用同一份样式与结构
+            '<link rel="stylesheet" href="/assets/header.css?v=20261201c">'
+            '<script src="/assets/header.js?v=20261201c"></script>'
             # 顶栏收藏按钮：三页共用的同一个组件
-            '<link rel="stylesheet" href="/assets/fav-widget.css?v=20261130b">'
-            '<script src="/assets/fav-widget.js?v=20261130b"></script>'
+            '<link rel="stylesheet" href="/assets/fav-widget.css?v=20261201a">'
+            '<script src="/assets/fav-widget.js?v=20261201a"></script>'
+            # 右侧信息栏 + 工具弹层：与首页同一份组件
+            '<link rel="stylesheet" href="/assets/sidebar.css?v=20261201e">'
+            '<script src="/assets/sidebar.js?v=20261201f"></script>'
             '</head><body>'
-            '<header class="topbar"><div class="topbar-inner">'
+            '<header class="topbar hd-mode"><div class="topbar-inner">'
             '<a class="logo" href="/"><span class="logo-mark">H</span>'
             '<span class="logo-text"><h1>HelloGitHub</h1><span>' + T['logoSub'] + '</span></span></a>'
             '<div class="topsearch" role="search">'
             '<svg viewBox="0 0 16 16" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="6.8" cy="6.8" r="4.6"/><path d="M10.2 10.2L14 14"/></svg>'
-            '<input id="q" type="text" placeholder="' + T['search'] + '" autocomplete="off">'
+            '<input id="q" type="text" placeholder="' + T['search'] + '" aria-label="' + T['search'] + '" autocomplete="off">'
             '<button class="clear-btn" id="clearQ" title="' + T['clear'] + '" aria-label="' + T['clear'] + '">'
             '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>'
             '<span class="kbd">/</span></div>'
             '<div class="topactions">'
-            '<a class="home-btn" href="/" title="' + T['home'] + '" aria-label="' + T['home'] + '">' + home_icon + '</a>'
+            '<a class="btn-ghost" href="https://github.com/xy-galaxy/HelloGitHubTheme" target="_blank" rel="noopener">'
+            '<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>'
+            '<span>GitHub</span></a>'
             + fav_wrap_html(T['fav'], T['favSearch']) +
-            '<button class="tbtn" id="themeBtn" title="' + T['theme'] + '" aria-label="' + T['theme'] + '">'
-            '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="3.2"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2M3.2 3.2l1.4 1.4M11.4 11.4l1.4 1.4M12.8 3.2l-1.4 1.4M4.6 11.4l-1.4 1.4"/></svg></button>'
-            '<a class="tbtn lang" href="/stars?lang=' + ('zh' if is_en else 'en') + '" onclick="try{localStorage.setItem(\'hg-lang\',\'' + ('zh' if is_en else 'en') + '\');document.cookie=\'hg-lang=' + ('zh' if is_en else 'en') + '; Path=/; Max-Age=31536000; SameSite=Lax\'}catch(e){}" title="' + T['lang'] + '">' + T['langShort'] + '</a>'
+            '<button class="tbtn icon-only" id="themeBtn" title="' + T['theme'] + '" aria-label="' + T['theme'] + '">'
+            '<svg id="themeIcon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M13.5 10.2A6 6 0 0 1 5.8 2.5a6 6 0 1 0 7.7 7.7z"/></svg></button>'
+            '<a class="tbtn lang-btn" href="/stars?lang=' + ('zh' if is_en else 'en') + '" onclick="try{localStorage.setItem(\'hg-lang\',\'' + ('zh' if is_en else 'en') + '\');document.cookie=\'hg-lang=' + ('zh' if is_en else 'en') + '; Path=/; Max-Age=31536000; SameSite=Lax\'}catch(e){}" title="' + T['lang'] + '">' + T['langShort'] + '</a>'
             '</div></div></header>'
-            '<div class="wrap">' + sprite +
+            '<div class="wrap"><div class="layout">' + sprite
+            # 右栏提前到主内容之前：解析到这里就把它渲染出来，避免 F5 时
+            # 右侧一列先空白、等页尾脚本跑完才整块弹出的「闪一下」
+            + '<aside class="right" id="rightCol"></aside>'
+            + '<script>(function(){var c=' + sidebar_json + ';'
+            'c.base=function(){return document.documentElement.classList.contains(\'hd\')?0:62};'
+            'function go(){if(window.HGSidebar)HGSidebar.mount(document.getElementById(\'rightCol\'),c);}'
+            'if(window.HGSidebar)go();else document.addEventListener(\'DOMContentLoaded\',go);})();</script>'
+            + '<main>'
             # 顶部单行：左侧榜单 tab，右侧信息 + 收录时间 + 排序
             '<div class="bar" id="bar">'
-            '<nav class="tabs" id="tabs">'
-            '<button type="button" class="tab on" data-tab="all">' + T['tabAll']
-            + '<span class="cnt">' + str(total) + '</span></button>'
-            '<button type="button" class="tab" data-tab="daily">' + T['tabDaily']
-            + '<span class="cnt">' + str(len(trending.get('boards', {}).get('daily', []))) + '</span></button>'
-            '<button type="button" class="tab" data-tab="weekly">' + T['tabWeekly']
-            + '<span class="cnt">' + str(len(trending.get('boards', {}).get('weekly', []))) + '</span></button>'
-            '<button type="button" class="tab" data-tab="monthly">' + T['tabMonthly']
-            + '<span class="cnt">' + str(len(trending.get('boards', {}).get('monthly', []))) + '</span></button>'
+            '<nav class="tabs" id="tabs" role="tablist" aria-label="' + T['tabAll'] + '">'
+            + tabs_html +
             '</nav>'
             # 右侧信息：所有仓库用筛选统计，trending 用抓取时间（JS 切换）
-            '<div class="result" id="result">' + T['result'].replace('{t}', str(total)).replace('{span}', span).replace('{n}', str(default_n)) + '</div>'
-            '<span class="tr-info" id="trInfo" hidden></span>'
-            '<div class="dsel" id="dsel"><button type="button" class="sort-btn" id="rangeBtn" aria-haspopup="true" aria-expanded="false"' 
+            '<div class="result" id="result"' + hid_all + '>' + T['result'].replace('{t}', str(total)).replace('{span}', span).replace('{n}', str(default_n)) + '</div>'
+            '<span class="tr-info" id="trInfo"' + hid_tr + '>' + (tr_info.get(tab, '') if tab != 'all' else '') + '</span>'
+            '<div class="dsel" id="dsel"' + hid_all + '><button type="button" class="sort-btn" id="rangeBtn" aria-haspopup="true" aria-expanded="false"' 
             ' title="' + T['added'] + '">' + cal_icon + '<span class="lb">' + T['added'] + '</span>'
             '<span id="rangeLabel">' + T['m3'] + '</span>' + caret_icon + '</button>'
             '<div class="sort-menu" id="rangeMenu" hidden>'
@@ -2398,10 +2751,11 @@ html.dark .meta .stat.star{color:#e0b45c}
             '<select id="rTo" aria-label="' + T['custom'] + '">' + opts + '</select></div></div>'
             '</div></div>'
             # 最右侧：排序下拉（默认 Star），仅“所有仓库”时显示
-            '<div class="dsel" id="seg">'
+            # 与首页一致的紧凑样式：无「排序」文字标签，只留图标 + 当前值 + 箭头
+            '<div class="dsel" id="seg"' + hid_all + '>'
+            # 注：hid_all 在 trending tab 上给工具条控件加 hidden
             '<button type="button" class="sort-btn" id="sortBtn" aria-haspopup="true" aria-expanded="false" title="' + T['sort'] + '">'
             + '<span id="sortIco"><span class="icos">' + star_icon + '</span><span class="icof">' + fork_icon + '</span></span>'
-            '<span class="lb">' + T['sort'] + '</span>'
             '<span id="sortLabel">Star</span>' + caret_icon + '</button>'
             '<div class="sort-menu r" id="sortMenu" hidden>'
             '<div class="sort-opt on" data-key="star">' + star_icon + 'Star</div>'
@@ -2409,22 +2763,26 @@ html.dark .meta .stat.star{color:#e0b45c}
             '</div></div>'
             '</div>'
             # 所有仓库视图：列表
-            '<div class="view" id="view-all">'
+            '<div class="view" id="view-all"' + ('' if tab == 'all' else ' hidden') + '>'
             '<div class="cards" id="list">' + body + '</div>'
             '<div class="empty" id="empty" hidden>' + T['empty'] + '</div>'
             '<button class="more" id="more" type="button" hidden>' + T['more'] + '</button>'
             '</div>'
-            # 日榜 / 周榜 / 月榜视图（GitHub 全网 Trending）
-            '<div class="view" id="view-daily" hidden>'
+            # 日榜 / 周榜 / 月榜视图（GitHub 全网 Trending）；搜索就在这份 SSR 卡片上做前端过滤
+            '<div class="view" id="view-daily"' + ('' if tab == 'daily' else ' hidden') + '>'
             + (('<div class="cards">' + trending_html['daily'] + '</div>') if trending_html['daily'] else ('<div class="tr-empty">' + T['noTrending'] + '</div>'))
+            + ('<div class="tr-empty" id="trEmpty-daily" hidden>' + T['noMatch'] + '</div>' if trending_html['daily'] else '')
             + '</div>'
-            '<div class="view" id="view-weekly" hidden>'
+            '<div class="view" id="view-weekly"' + ('' if tab == 'weekly' else ' hidden') + '>'
             + (('<div class="cards">' + trending_html['weekly'] + '</div>') if trending_html['weekly'] else ('<div class="tr-empty">' + T['noTrending'] + '</div>'))
+            + ('<div class="tr-empty" id="trEmpty-weekly" hidden>' + T['noMatch'] + '</div>' if trending_html['weekly'] else '')
             + '</div>'
-            '<div class="view" id="view-monthly" hidden>'
+            '<div class="view" id="view-monthly"' + ('' if tab == 'monthly' else ' hidden') + '>'
             + (('<div class="cards">' + trending_html['monthly'] + '</div>') if trending_html['monthly'] else ('<div class="tr-empty">' + T['noTrending'] + '</div>'))
+            + ('<div class="tr-empty" id="trEmpty-monthly" hidden>' + T['noMatch'] + '</div>' if trending_html['monthly'] else '')
             + '</div>'
-            '</div>'
+            '</main>'
+            '</div></div>'
             '<button class="to-top" id="toTop" type="button" title="' + T['toTop'] + '" aria-label="' + T['toTop'] + '">'
             '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3.5M3.8 7.7L8 3.5l4.2 4.2"/></svg>'
             '</button>'
@@ -2433,7 +2791,8 @@ html.dark .meta .stat.star{color:#e0b45c}
             '<svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg>'
             '</button><img id="imgviewImg" alt=""></div>'
             '<script src="/data/sites.js" onerror="window.HG_SITES=window.HG_SITES||{}"></script>'
-            '<script>' + js + '</script></body></html>')
+            '<script>' + js + '</script>'
+            + '</body></html>')
 
 
 def build_md_page(issue, lang, base, raw):
@@ -2460,7 +2819,7 @@ def build_md_page(issue, lang, base, raw):
         'unit': ' projects' if is_en else ' 个项目',
     }
     byte_size = len(raw.encode('utf-8'))
-    rendered = render_markdown(raw)
+    rendered = wrap_tables(lazy_images(render_markdown(raw)))
     # GitHub 源文件地址（中文 content/xxx.md，英文 content/en/xxx.md）
     gh_path = ('content/en/HelloGitHub%d.md' if lang == 'en' else 'content/HelloGitHub%d.md') % int(issue)
     gh_url = 'https://github.com/521xueweihan/HelloGitHub/blob/master/' + gh_path
@@ -2469,46 +2828,42 @@ def build_md_page(issue, lang, base, raw):
     other_url = base + '?issue=%d&lang=%s' % (int(issue), other_lang)
 
     css = '''
-:root{--bg:#f4f5f5;--surface:#fff;--border:#e5e6eb;--soft:#f0f1f2;--text:#252933;--muted:#6b707b;--faint:#9aa0ab;--primary:#1e80ff;--primary-soft:rgba(30,128,255,.10)}
-html.dark{--bg:#0f1115;--surface:#1a1d24;--border:#343844;--soft:#262a34;--text:#f0f1f5;--muted:#b3b9c5;--faint:#9299a8;--primary:#5aa6ff;--primary-soft:rgba(90,166,255,.16)}
+:root{--bg:#f4f5f5;--surface:#fff;--border:#e5e6eb;--border-hover:#b9cbe6;--soft:#f0f1f2;--text:#252933;--muted:#5a606b;--faint:#6e7481;--primary:#1e80ff;--primary-soft:rgba(30,128,255,.10);--primary-line:rgba(30,128,255,.28);--gold:#c9922f;--r-xs:6px;--r-sm:8px;--r-md:12px;--r-lg:16px;--r-pill:999px}
+html.dark{--bg:#0f1115;--surface:#1a1d24;--border:#343844;--border-hover:#4a5a70;--soft:#262a34;--text:#f0f1f5;--muted:#b3b9c5;--faint:#9aa2b1;--primary:#5aa6ff;--primary-soft:rgba(90,166,255,.16);--primary-line:rgba(90,166,255,.40);--gold:#e0b45c}
 *{box-sizing:border-box}
+:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+:focus:not(:focus-visible){outline:none}
+html{scrollbar-width:thin;scrollbar-color:#8b9099 transparent}
+html.dark{scrollbar-color:#606774 transparent}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
-.topbar{position:sticky;top:0;z-index:50;height:62px;background:var(--surface);border-bottom:1px solid var(--border);transition:transform .22s ease;will-change:transform}
-html.hd .topbar{transform:translateY(-100%)}
-.topbar-inner{max-width:1240px;margin:0 auto;padding:0 16px;height:100%;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:16px}
-.logo{display:flex;align-items:center;gap:9px;text-decoration:none;color:var(--text)}
-.logo-mark{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,#1e80ff,#61b5ff);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:18px;box-shadow:0 3px 10px rgba(30,128,255,.28)}
-.logo-text h1{font-size:17px;font-weight:750;line-height:1.15;margin:0}
-.logo-text span{display:block;font-size:10.5px;color:var(--faint);line-height:1.2}
-.doc-title{text-align:center;justify-self:center;min-width:0}
-.doc-title b{display:block;font-size:14.5px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.doc-title span{display:block;font-size:11.5px;color:var(--faint)}
-.topactions{justify-self:end;display:flex;align-items:center;gap:9px}
-.home-btn{height:34px;width:34px;display:inline-flex;align-items:center;justify-content:center;border-radius:8px;
-  background:var(--primary-soft);color:var(--primary);text-decoration:none;border:1px solid transparent}
-.home-btn:hover{border-color:var(--primary)}
-.home-btn svg{width:18px;height:18px}
-.btn-primary{height:34px;padding:0 15px;background:#1e80ff;border:none;border-radius:8px;color:#fff;cursor:pointer;font-size:13px;font-weight:600;display:flex;align-items:center;gap:7px;white-space:nowrap;text-decoration:none}
-.btn-primary:hover{filter:brightness(1.08)}
-.tbtn{height:34px;min-width:36px;padding:0 12px;background:var(--surface);color:var(--muted);cursor:pointer;font-size:13px;display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;border:1px solid var(--border);border-radius:8px;text-decoration:none}
-.tbtn:hover{color:var(--primary);border-color:var(--primary);background:var(--primary-soft)}
-.tbtn svg{width:16px;height:16px}
-.tbtn.lang-btn{padding:0 13px;font-weight:500}
+/* 顶部栏样式统一在 /assets/header.css（三页共用）*/
 .layout{max-width:1240px;margin:0 auto;padding:26px 16px;display:flex;justify-content:center;gap:22px;align-items:flex-start}
-.md-body{width:100%;max-width:940px;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:30px 38px;box-shadow:0 2px 12px rgba(0,0,0,.04)}
-.side{width:276px;flex:none;display:flex;flex-direction:column;gap:14px;position:sticky;top:88px;transition:top .22s ease}
-html.hd .side{top:22px}
-.toc{width:276px;flex:none;max-height:calc(100vh - 320px);overflow:auto;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px 8px}
-.toc h3{font-size:12.5px;color:var(--text);font-weight:700;margin:0 8px 10px;display:flex;align-items:center;justify-content:space-between;gap:8px}
-.toc a{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;margin:2px 0;border-radius:6px;color:var(--text);text-decoration:none;font-size:12.5px;line-height:1.5}
+.md-body{width:100%;max-width:940px;min-width:0;background:var(--surface);border:1px solid var(--border);padding:30px 38px;box-shadow:0 2px 12px rgba(0,0,0,.04);overflow-wrap:break-word}
+.side{width:276px;flex:none;display:flex;flex-direction:column;gap:14px;position:sticky;top:88px;
+  --side-top:88px;max-height:calc(100vh - var(--side-top) - 22px);transition:top .22s ease}
+html.hd .side{top:22px;--side-top:22px}
+/* 目录：卡片占满右栏可用高度，标题固定，只有下面的条目列表滚动 */
+.toc{width:276px;flex:1 1 auto;min-height:0;display:flex;flex-direction:column;
+  background:var(--surface);border:1px solid var(--border);padding:0;overflow:hidden}
+.toc h3{flex:none;font-size:12.5px;color:var(--text);font-weight:700;margin:0;padding:15px 16px 11px;
+  display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--surface);
+  transition:box-shadow .18s ease}
+.toc.scrolled h3{box-shadow:0 6px 12px -8px rgba(0,0,0,.22)}
+#tocList{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;
+  padding:0 8px 12px;scrollbar-width:thin;scrollbar-color:var(--border) transparent}
+#tocList::-webkit-scrollbar{width:8px}
+#tocList::-webkit-scrollbar-thumb{background:var(--border);border-radius:99px}
+#tocList::-webkit-scrollbar-track{background:transparent}
+.toc a{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;margin:2px 0;border-radius:var(--r-xs);color:var(--text);text-decoration:none;font-size:12.5px;line-height:1.5}
 .toc a:hover{background:var(--primary-soft);color:var(--primary)}
 .toc a.active{background:var(--primary-soft);color:var(--primary);font-weight:600}
 .toc-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.toc-total{flex:none;font-size:11px;color:var(--primary);background:var(--primary-soft);padding:1px 8px;border-radius:9px;font-weight:600}
-.toc-count{flex:none;font-size:10.5px;color:var(--muted);background:var(--soft);padding:1px 7px;border-radius:9px;font-weight:500}
+.toc-total{flex:none;font-size:11px;color:var(--primary);background:var(--primary-soft);padding:1px 8px;border-radius:var(--r-sm);font-weight:600}
+.toc-count{flex:none;font-size:10.5px;color:var(--muted);background:var(--soft);padding:1px 7px;border-radius:var(--r-sm);font-weight:500}
 .toc a.active .toc-count{color:var(--primary)}
 /* 小贴士卡片 */
-.tip{margin:0;padding:14px 14px 12px;background:var(--surface);border:1px solid var(--border);border-radius:12px}
+.tip{margin:0;padding:14px 14px 12px;background:var(--surface);border:1px solid var(--border);flex:none}
 .tip h4{display:flex;align-items:center;gap:7px;margin:0 0 10px;font-size:12.5px;font-weight:700;color:var(--text)}
 .tip h4:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--primary);flex:none}
 .tip p{margin:0;font-size:12px;color:var(--muted);line-height:1.75}
@@ -2527,36 +2882,60 @@ html.hd .side{top:22px}
 .md-body p{margin:.7em 0}
 .md-body a{color:var(--primary);text-decoration:none}
 .md-body a:hover{text-decoration:underline}
-.md-body img{max-width:100%;height:auto;border-radius:8px;margin:10px 0}
+.md-body img{max-width:100%;height:auto;border-radius:var(--r-sm);margin:10px 0}
 .md-body blockquote{margin:1em 0;padding:8px 16px;border-left:3px solid var(--primary);background:var(--soft);color:var(--muted);border-radius:0 8px 8px 0}
 .md-body ul,.md-body ol{padding-left:24px;margin:.7em 0}.md-body li{margin:.35em 0}
-.md-body li.hl{background:var(--primary-soft);border-radius:8px;box-shadow:0 0 0 6px var(--primary-soft);transition:background .35s ease,box-shadow .35s ease}
+.md-body li.hl{background:var(--primary-soft);border-radius:var(--r-sm);box-shadow:0 0 0 6px var(--primary-soft);transition:background .35s ease,box-shadow .35s ease}
 .md-body code{background:var(--soft);padding:2px 6px;border-radius:5px;font:12.5px Consolas,monospace}
-.md-body pre{background:var(--soft);padding:16px 18px;border-radius:9px;overflow:auto;border:1px solid var(--border)}
+.md-body pre{background:var(--soft);padding:16px 18px;border-radius:var(--r-sm);overflow:auto;border:1px solid var(--border)}
 .md-body pre code{background:none;padding:0}
 .md-body hr{border:none;border-top:1px solid var(--border);margin:1.6em 0}
 .md-body table{border-collapse:collapse;width:100%;margin:1em 0}
+/* 表格外包一层横向滚动容器：窄屏只让表格自己滚，不撑破整页 */
+.tbl-wrap{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;margin:1em 0;border-radius:var(--r-sm)}
+.tbl-wrap>table{width:max-content;min-width:100%;margin:0}
+.tbl-wrap::-webkit-scrollbar{height:8px}
+.tbl-wrap::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px}
+.tbl-wrap::-webkit-scrollbar-track{background:transparent}
 .md-body th,.md-body td{border:1px solid var(--border);padding:7px 11px;text-align:left}
 .md-body th{background:var(--soft)}
 /* 返回顶部 */
 .to-top{position:fixed;right:26px;bottom:28px;z-index:60;width:42px;height:42px;border-radius:50%;
   background:var(--surface);border:1px solid var(--border);color:var(--muted);cursor:pointer;
   display:flex;align-items:center;justify-content:center;box-shadow:0 4px 16px rgba(0,0,0,.12);
-  opacity:0;visibility:hidden;transform:translateY(8px);transition:.2s}
+  opacity:0;visibility:hidden;transform:translateY(8px);transition:opacity .2s,visibility .2s,transform .2s}
 .to-top.show{opacity:1;visibility:visible;transform:none}
 .to-top:hover{color:var(--primary);border-color:var(--primary);background:var(--primary-soft)}
 .to-top svg{width:19px;height:19px}
-@media(max-width:1180px){.side{display:none}.layout{padding:16px}.md-body{padding:22px}.logo-text{display:none}.topbar-inner{padding:0 16px}}
+/* ---- 正文配图：点击放大（与首页同一套弹层交互）---- */
+.md-body img{cursor:zoom-in}
+.md-body a>img{cursor:pointer}
+.md-body img.img-err{min-height:38px;background:var(--soft);border:1px dashed var(--border);
+  border-radius:var(--r-sm);padding:14px;object-fit:contain}
+.imgview{position:fixed;inset:0;z-index:999;background:rgba(10,14,22,.82);display:flex;align-items:center;justify-content:center;backdrop-filter:blur(4px)}
+.imgview.hide{display:none}
+.imgview img{max-width:min(92vw,1100px);max-height:88vh;object-fit:contain;border-radius:var(--r-md);box-shadow:0 12px 48px rgba(0,0,0,.45);opacity:0;transition:opacity .25s ease;cursor:zoom-out}
+.imgview img.ok{opacity:1}
+.imgview.loading::before{content:'';position:absolute;width:36px;height:36px;border:3px solid rgba(255,255,255,.25);border-top-color:#fff;border-radius:50%;animation:imgview-spin .8s linear infinite}
+@keyframes imgview-spin{to{transform:rotate(360deg)}}
+.imgview-close{position:fixed;top:18px;right:22px;width:40px;height:40px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.12);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:background .15s}
+.imgview-close:hover{background:rgba(255,255,255,.25)}
+@media(max-width:1180px){
+  .layout{flex-wrap:wrap;padding:16px}
+  .md-body{padding:22px;max-width:100%}
+  /* 右栏不再消失：目录与小贴士整体下沉到正文之后，跟正文同宽铺满，不再缩在 940px 里 */
+  .side{width:100%;max-width:100%;position:static;flex-direction:column;max-height:none}
+  .toc{width:100%;max-height:none}
+  #tocList{overflow:visible;max-height:none}
+}
 '''
 
     js = '''
 (function(){
   var d=document.documentElement;
   function setIcon(dark){
-    var b=document.getElementById('themeBtn');if(!b)return;
-    b.innerHTML=dark
-      ? '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M13.5 10.2A6 6 0 0 1 5.8 2.5a6 6 0 1 0 7.7 7.7z"/></svg>'
-      : '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="3.2"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2M3.2 3.2l1.4 1.4M11.4 11.4l1.4 1.4M12.8 3.2l-1.4 1.4M4.6 11.4l-1.4 1.4"/></svg>';
+    /* 图标统一由 /assets/header.js 绘制：light=月亮、dark=太阳（与首页一致） */
+    if(window.HGTheme)HGTheme.icon(dark);
   }
   var dark=false;try{dark=localStorage.getItem('hg-theme')==='dark'}catch(e){}
   if(dark)d.classList.add('dark');setIcon(dark);
@@ -2593,6 +2972,12 @@ html.hd .side{top:22px}
   });
   var totalEl=document.getElementById('tocTotal');if(totalEl)totalEl.textContent=total+'__UNIT__';
   if(links.length)links[0].classList.add('active');
+  // 目录标题固定不动：只有下面的条目列表滚动，滚动后才给标题加一道分隔阴影
+  if(list){
+    var onTocScroll=function(){toc.classList.toggle('scrolled',list.scrollTop>1)};
+    list.addEventListener('scroll',onTocScroll,{passive:true});
+    onTocScroll();
+  }
   // 顶栏随滚动隐藏 / 显示：下滚约 3 个卡片高度(540px)才收起，回滚约 2 个卡片高度(360px)即露出，回顶恒显示
   var rootEl=document.documentElement,ref=null,hidHd=false;   /* ref 惰性初始化：首个滚动事件只定基准 */
   /* 只统计用户真实输入引起的滚动；图片加载撑高页面触发的滚动锚定只重置基准，不误判 */
@@ -2623,6 +3008,13 @@ html.hd .side{top:22px}
       if(links.length){
         var act=0;hs.forEach(function(h,k){if(h.getBoundingClientRect().top<=120)act=k});
         links.forEach(function(a,k){a.classList.toggle('active',k===act)});
+        // 列表可滚动时，让当前高亮项自动留在可视区（标题始终固定）
+        var la=links[act];
+        if(la&&list&&list.scrollHeight>list.clientHeight+2){
+          var lr=la.getBoundingClientRect(),cr=list.getBoundingClientRect();
+          if(lr.top<cr.top+4)list.scrollTop-=cr.top+4-lr.top;
+          else if(lr.bottom>cr.bottom-4)list.scrollTop+=lr.bottom-cr.bottom+4;
+        }
       }
     },{passive:true});
   }
@@ -2630,6 +3022,8 @@ html.hd .side{top:22px}
   function jumpHash(){
     var h=(location.hash||'').replace(/^#/,'');
     if(!h)return;
+    /* 定位完立刻把 #p-N 从地址栏抹掉：留着的话 F5 刷新会再跳一次，回不到页首 */
+    try{if(history.replaceState)history.replaceState(null,'',location.pathname+location.search)}catch(e){}
     var el=document.getElementById(h);
     if(!el)return;
     var top=el.getBoundingClientRect().top+window.pageYOffset-84;
@@ -2638,12 +3032,47 @@ html.hd .side{top:22px}
     setTimeout(function(){el.classList.remove('hl')},2800);
   }
   if(location.hash)setTimeout(jumpHash,80);
+  else{
+    /* F5 / 刷新无锚点：确保停在页首（浏览器滚动恢复已关，这里再兜底一次） */
+    window.scrollTo(0,0);
+    window.addEventListener('load',function(){if(!location.hash)window.scrollTo(0,0)});
+  }
   window.addEventListener('hashchange',jumpHash);
+
+  /* ---- 正文配图：点击放大 / 加载失败占位 ---- */
+  (function(){
+    var iv=document.getElementById('imgview'), ivImg=document.getElementById('imgviewImg');
+    var body=document.getElementById('mdBody');
+    if(!iv||!body)return;
+    function closeRaw(){iv.classList.add('hide');iv.classList.remove('loading');ivImg.removeAttribute('src')}
+    function openRaw(u){
+      if(!u)return;
+      iv.classList.remove('hide');iv.classList.add('loading');
+      ivImg.classList.remove('ok');
+      ivImg.onload=function(){ivImg.classList.add('ok');iv.classList.remove('loading')};
+      ivImg.onerror=function(){closeRaw()};
+      ivImg.src=u;
+    }
+    iv.addEventListener('click',closeRaw);
+    document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!iv.classList.contains('hide'))closeRaw()});
+    body.addEventListener('click',function(e){
+      var t=e.target;
+      if(!t||t.tagName!=='IMG')return;
+      if(t.classList.contains('tip-fav'))return;       /* 小贴士里的站点图标不放大 */
+      if(t.closest('a[href]'))return;                  /* 链接图保持原跳转行为 */
+      e.preventDefault();
+      openRaw(t.currentSrc||t.src);
+    });
+    /* error 不冒泡，用捕获阶段统一兜底：给失败图片加虚线占位样式 */
+    body.addEventListener('error',function(e){
+      var t=e.target;
+      if(t&&t.tagName==='IMG')t.classList.add('img-err');
+    },true);
+  })();
 })();
 '''.replace('__UNIT__', T['unit'])
 
-    home_icon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 10l9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg>'
-    theme_icon = '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M13.5 10.2A6 6 0 0 1 5.8 2.5a6 6 0 1 0 7.7 7.7z"/></svg>'
+    theme_icon = '<svg id="themeIcon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M13.5 10.2A6 6 0 0 1 5.8 2.5a6 6 0 1 0 7.7 7.7z"/></svg>'
 
     favicon = ("<link rel=\"icon\" type=\"image/svg+xml\" href=\"data:image/svg+xml,"
                "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'>"
@@ -2655,18 +3084,26 @@ html.hd .side{top:22px}
     page = ('<!DOCTYPE html><html lang="' + ('en' if is_en else 'zh-CN') + '"><head><meta charset="UTF-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
             + PREFS_BOOT_JS + favicon +
+            # 图标先于正文大图加载：星云导航 favicon 预连接 + 预加载，抢在项目配图之前
+            '<link rel="preconnect" href="https://www.xygalaxy.com">'
+            '<link rel="preload" as="image" href="https://www.xygalaxy.com/favicon.ico" fetchpriority="high">'
             '<title>' + html.escape(title) + '</title>'
             '<style>' + css + '</style>'
+            # 顶部栏：三页共用同一份样式与结构
+            '<link rel="stylesheet" href="/assets/header.css?v=20261201c">'
+            '<script src="/assets/header.js?v=20261201c"></script>'
             # 顶栏收藏按钮：三页共用的同一个组件
-            '<link rel="stylesheet" href="/assets/fav-widget.css?v=20261130b">'
-            '<script src="/assets/fav-widget.js?v=20261130b"></script>'
+            '<link rel="stylesheet" href="/assets/fav-widget.css?v=20261201a">'
+            '<script src="/assets/fav-widget.js?v=20261201a"></script>'
             '</head><body>'
-            '<header class="topbar"><div class="topbar-inner">'
+            '<header class="topbar hd-mode"><div class="topbar-inner">'
             '<a class="logo" href="/"><span class="logo-mark">H</span>'
             '<span class="logo-text"><h1>HelloGitHub</h1><span>' + T['site'] + ' · ' + ('Vol.%d' % int(issue) if is_en else '%d 期' % int(issue)) + '</span></span></a>'
             '<div class="doc-title"><b>' + html.escape(title) + '</b><span>' + html.escape(name) + ' · ' + ('%.1f KB' % (byte_size / 1024.0)) + '</span></div>'
             '<div class="topactions">'
-            '<a class="home-btn" href="/" title="' + T['home'] + '">' + home_icon + '</a>'
+            '<a class="btn-ghost" href="https://github.com/xy-galaxy/HelloGitHubTheme" target="_blank" rel="noopener">'
+            '<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>'
+            '<span>GitHub</span></a>'
             + fav_wrap_html(T['fav'], T['favSearch']) +
             '<button class="tbtn icon-only" id="themeBtn" onclick="toggleTheme()" title="' + T['theme'] + '">' + theme_icon + '</button>'
             '<a class="tbtn lang-btn" href="' + other_url + '" onclick="try{localStorage.setItem(\'hg-lang\',\'' + other_lang + '\');document.cookie=\'hg-lang=' + other_lang + '; Path=/; Max-Age=31536000; SameSite=Lax\'}catch(e){}" title="' + T['lang'] + '">' + other_label + '</a>'
@@ -2678,12 +3115,16 @@ html.hd .side{top:22px}
             '<div class="tip"><h4>' + T['tip'] + '</h4>'
             '<p>' + T['tipFrom'] + ' <a href="' + gh_url + '" target="_blank" rel="noopener">' + T['tipIssue'] + '</a>' + ('.' if is_en else '。') + '</p>'
             '<a class="tip-link" href="https://www.xygalaxy.com/" target="_blank" rel="noopener">'
-            '<img class="tip-fav" src="https://www.xygalaxy.com/favicon.ico" alt="' + T['galaxy'] + '">'
+            '<img class="tip-fav" src="https://www.xygalaxy.com/favicon.ico" alt="' + T['galaxy'] + '" loading="eager" decoding="async" fetchpriority="high">'
             '<span class="tip-name">' + T['galaxy'] + '</span>'
             '<svg class="ext" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3H3v10h10v-3.5M9.5 2.5H13.5v4M13.5 2.5L7.5 8.5"/></svg></a>'
             '</div></div>'
             '</div>'
             '<button class="to-top" id="toTop" title="' + T['toTop'] + '"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 13V3M4 7l4-4 4 4"/></svg></button>'
+            '<div class="imgview hide" id="imgview" title="' + ('Click blank area or press Esc to close' if is_en else '点击空白处或按 Esc 关闭') + '">'
+            '<button class="imgview-close" aria-label="' + ('Close' if is_en else '关闭') + '">'
+            '<svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>'
+            '</button><img id="imgviewImg" alt=""></div>'
             '<script>' + js + '</script></body></html>')
     return page
 
@@ -2691,13 +3132,40 @@ html.hd .side{top:22px}
 class Handler(BaseHTTPRequestHandler):
     server_version = 'HGPro/1.0'
 
-    def _send(self, code, body, content_type, extra=None):
+    # 值得压缩的文本类型前缀/整值；图片、字体等本身已压缩，跳过
+    GZIP_TYPES = ('text/', 'application/json', 'application/javascript',
+                  'application/xml', 'image/svg+xml')
+    GZIP_MIN = 860            # 小于这个长度压缩收益不明显，直接原样发
+
+    def _accepts_gzip(self):
+        ae = (self.headers.get('Accept-Encoding') or '').lower()
+        return 'gzip' in ae
+
+    def _send(self, code, body, content_type, extra=None, compressible=None):
         if isinstance(body, str):
             body = body.encode('utf-8')
+        extra = dict(extra or {})
+        # 文本类响应按需 gzip：首页 132KB / 排行榜 248KB 压完约 1/6，首屏明显更快
+        if compressible is None:
+            compressible = any(content_type.startswith(t) for t in self.GZIP_TYPES)
+        gz = None
+        if compressible and len(body) >= self.GZIP_MIN and self._accepts_gzip():
+            gz = gzip.compress(body, 6)
+            # 压不动就不压（已经压缩过的内容再加 gzip 反而更大）
+            if len(gz) >= len(body):
+                gz = None
         self.send_response(code)
         self.send_header('Content-Type', content_type)
-        self.send_header('Content-Length', str(len(body)))
-        extra = dict(extra or {})
+        if gz is not None:
+            self.send_header('Content-Encoding', 'gzip')
+            self.send_header('Content-Length', str(len(gz)))
+            # 缓存键必须带上编码，否则代理/CDN 可能把压缩体发给不支持的客户端
+            self.send_header('Vary', 'Accept-Encoding')
+            body = gz
+        else:
+            self.send_header('Content-Length', str(len(body)))
+            if compressible:
+                self.send_header('Vary', 'Accept-Encoding')
         # 只发一个 Cache-Control：extra 里带了就不再叠加默认的 no-cache
         if not any(k.lower() == 'cache-control' for k in extra):
             self.send_header('Cache-Control', 'no-cache')
@@ -2717,6 +3185,14 @@ class Handler(BaseHTTPRequestHandler):
                 return val
         return 'zh'
 
+    def _cookie(self, name):
+        """读单个 Cookie 值（没有就返回空串）。"""
+        for part in (self.headers.get('Cookie') or '').split(';'):
+            k, _, val = part.strip().partition('=')
+            if k == name:
+                return val
+        return ''
+
     def _file(self, path, content_type, extra=None, cache='no-cache'):
         if not os.path.exists(path):
             self._send(404, 'Not Found', 'text/plain; charset=utf-8')
@@ -2725,11 +3201,36 @@ class Handler(BaseHTTPRequestHandler):
             data = f.read()
         self._send(200, data, content_type, dict({'Cache-Control': cache}, **(extra or {})))
 
+    def _home_page(self, u):
+        """首页：静态文件 + 服务端注入右栏排行榜首屏数据。
+
+        首页右栏原先靠 /api/side/rank 异步补日榜：先渲染兜底 8 条，拿到日榜再整体替换，
+        视觉上会闪一下（条数/条形长度/名次全变）。这里直接把日榜写进 HTML，
+        HGSidebar.mount 时就是最终数据，不存在二次替换。"""
+        try:
+            with open(HTML, encoding='utf-8') as f:
+                html = f.read()
+        except Exception:
+            self._send(500, 'Internal Server Error', 'text/plain; charset=utf-8')
+            return
+        lang = self._pref_lang(parse_qs(u.query))
+        is_en = (lang == 'en')
+        payload = {
+            'lang': lang,
+            'rank': _side_rank(_read_trending(), is_en),
+            'more': '/stars?lang=' + ('en' if is_en else 'zh'),
+        }
+        boot = ('<script>window.__HG_SIDE_RANK__='
+                + json.dumps(payload, ensure_ascii=False).replace('</', '<\\/')
+                + ';</script>\n')
+        html = html.replace('</head>', boot + '</head>', 1)
+        self._send(200, html, 'text/html; charset=utf-8')
+
     def do_GET(self):
         u = urlparse(self.path)
         path = u.path
         if path in ('/', '/projects.html', '/index.html'):
-            self._file(HTML, 'text/html; charset=utf-8')
+            self._home_page(u)
         elif path in ('/admin', '/admin/'):
             self._file(ADMIN_HTML, 'text/html; charset=utf-8')
         elif path.startswith('/data/icons/'):
@@ -2749,7 +3250,7 @@ class Handler(BaseHTTPRequestHandler):
             if not os.path.exists(fp):
                 self._send(404, 'Not Found', 'text/plain; charset=utf-8')
                 return
-            self._file(fp, ICON_MIME[m.group(1)], cache='public, max-age=86400')
+            self._file(fp, ICON_MIME[m.group(1)], cache='public, max-age=86400, immutable')
         elif path == '/data/offline.js':
             self._file(OFFLINE_JS, 'application/javascript; charset=utf-8')
         elif path == '/data/sites.js':
@@ -2790,7 +3291,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(404, 'Not Found', 'text/plain; charset=utf-8')
                 return
             ext = fp.rsplit('.', 1)[-1]
-            self._file(fp, ICON_MIME.get(ext, 'application/octet-stream'), cache='public, max-age=86400')
+            self._file(fp, ICON_MIME.get(ext, 'application/octet-stream'), cache='public, max-age=86400, immutable')
         elif path == '/api/icon_raw':
             """点击图标查看原图：探测可用源后 302 跳转。"""
             url = (parse_qs(u.query).get('url') or [''])[0]
@@ -2864,11 +3365,39 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, json.dumps(payload, ensure_ascii=False),
                        'application/json; charset=utf-8',
                        {'Cache-Control': 'no-store'})
+        elif path == '/api/side/rank':
+            """右栏「排行榜」数据（公开）：/api/side/rank?lang=zh|en
+            返回 {rank:[…], more:'/stars?lang=zh'}；默认 GitHub 日榜，缺失时回退 Star 榜前 8。
+            首页是静态文件，用它把日榜榜单补进右侧栏。"""
+            pq4 = parse_qs(u.query)
+            lang4 = self._pref_lang(pq4)
+            is_en4 = (lang4 == 'en')
+            payload4 = {
+                'rank': _side_rank(_read_trending(), is_en4),
+                'more': '/stars?lang=' + ('en' if is_en4 else 'zh'),
+            }
+            self._send(200, json.dumps(payload4, ensure_ascii=False),
+                       'application/json; charset=utf-8',
+                       {'Cache-Control': 'public, max-age=300'})
+        elif path == '/api/blind/pool':
+            """盲盒候选池（公开）：/api/blind/pool?lang=zh|en，返回 [{k,name,desc,cat,url,img,low,meta}]。"""
+            pq2 = parse_qs(u.query)
+            lang2 = self._pref_lang(pq2)
+            payload2 = _blind_pool(lang2 == 'en')
+            self._send(200, json.dumps(payload2, ensure_ascii=False),
+                       'application/json; charset=utf-8',
+                       {'Cache-Control': 'public, max-age=600'})
         elif path == '/stars':
-            """公开的排行榜页（无需登录）：/stars?lang=zh|en。"""
+            """公开的排行榜页（无需登录）：/stars?lang=zh|en&tab=all|daily|weekly|monthly。"""
             q = parse_qs(u.query)
             lang = self._pref_lang(q)
-            self._send(200, build_stars_page(lang), 'text/html; charset=utf-8')
+            tab = (q.get('tab') or [''])[0]
+            if tab not in ('all', 'daily', 'weekly', 'monthly'):
+                # 首屏就按上次停留的 tab 渲染：否则 F5 会先画「所有仓库」再切成日/周/月榜，肉眼闪一下
+                tab = self._cookie('hg-stars-tab')
+            if tab not in ('all', 'daily', 'weekly', 'monthly'):
+                tab = 'all'
+            self._send(200, build_stars_page(lang, tab), 'text/html; charset=utf-8')
         elif path == '/admin/api/download':
             """下载指定期 md（管理界面用，需登录）。参数 issue=N&lang=zh|en。"""
             if not is_admin(self):
@@ -3199,7 +3728,7 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--host', default='0.0.0.0')
-    ap.add_argument('--port', type=int, default=8080)
+    ap.add_argument('--port', type=int, default=8888)
     ap.add_argument('--no-autosync', action='store_true', help='启动时不自动同步缓存')
     ap.add_argument('--no-scheduler', action='store_true',
                     help='关闭内置调度器（改用外部 crontab 时使用，见 scripts/crontab.example）')
