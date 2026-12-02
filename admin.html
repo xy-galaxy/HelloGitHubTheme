@@ -297,6 +297,10 @@ button.dm-sync-top:not(.pri):disabled{opacity:.45;cursor:not-allowed}
 .dm-row:hover{background:var(--surface-2)}
 .dm-row.head{position:sticky;top:0;background:var(--surface-2);font-weight:600;color:var(--muted);
   font-size:11px;text-transform:uppercase;letter-spacing:.3px;z-index:2;line-height:1.4}
+/* 表头一律单行：列窄时省略而不是折成两行（「项目数量」曾折行破坏行高对齐） */
+.dm-row.head>span{white-space:nowrap;text-overflow:ellipsis}
+/* 这一列是英文缩写，跟着表头大写+字距会撑破列宽，单独还原 */
+.dm-row.head .dm-col-star{text-transform:none;letter-spacing:0;font-size:10.5px}
 .dm-row .mono{font-family:'SF Mono',Consolas,monospace;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dm-row a.dm-dl{color:var(--accent);text-decoration:none;display:inline-block;max-width:100%;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
@@ -535,7 +539,7 @@ html.dark #login{background:linear-gradient(135deg,#0b1220 0%,#111c2e 100%)}
                 <div class="bar"><i id="covStarsBar" style="width:0"></i></div>
               </div>
               <div class="cover-row">
-                <div class="cover-h"><span data-i18n="coverIcons">图标索引覆盖</span><b id="covIcons">&mdash;</b></div>
+                <div class="cover-h"><span data-i18n="coverIcons" data-i18n-title="coverIconsTip" title="已缓存图标的项目数 / 项目总数（按期汇总，与数据管理页图标列同口径）">图标索引覆盖</span><b id="covIcons">&mdash;</b></div>
                 <div class="bar"><i id="covIconsBar" class="green" style="width:0"></i></div>
               </div>
             </div>
@@ -778,7 +782,7 @@ const I18N={
     logout:'退出登录',home:'官网首页',theme:'切换主题',lang:'切换语言',
     cache:'缓存',status:'状态',online:'在线',ready:'已就绪',notReady:'未生成',
     issues:'期',files:'个 md 文件',init:'正在初始化…',iconsUnit:'个',indexed:'已索引',
-    insights:'内容统计',insightsOverview:'数据概览',statProjects:'开源项目',statIssues:'月刊期数',statAvg:'平均每期',statStars:'Star 累计',statForks:'Forks 累计',statTracked:'已统计仓库',coverStars:'Star 抓取覆盖',coverIcons:'图标索引覆盖',topRepos:'Star 排行',topReposHint:'按已抓取快照',
+    insights:'内容统计',insightsOverview:'数据概览',statProjects:'开源项目',statIssues:'月刊期数',statAvg:'平均每期',statStars:'Star 累计',statForks:'Forks 累计',statTracked:'已统计仓库',coverStars:'Star 抓取覆盖',coverIcons:'图标索引覆盖',coverIconsTip:'已缓存图标的项目数 / 项目总数（按期汇总，与「数据管理」页图标列同口径）',topRepos:'Star 排行',topReposHint:'按已抓取快照',
     snapshot:'KB',hoursAgo:'小时前生成',notGenerated:'尚未生成',nextSync:'按 cron 自动执行',
     manual:'手动执行',taskOps:'任务操作',opHint:'后台执行，可在运行日志查看进度',
     syncData:'同步数据',allIcons:'全量图标',byIssue:'指定期数',starForks:'Star / Forks',
@@ -817,7 +821,7 @@ const I18N={
     logout:'Sign out',home:'Website',theme:'Toggle theme',lang:'Switch language',
     cache:'Cache',status:'Status',online:'Online',ready:'Ready',notReady:'Missing',
     issues:'issues',files:'md files',init:'Loading…',iconsUnit:'icons',indexed:'indexed',
-    insights:'Content Stats',insightsOverview:'Data Overview',statProjects:'Projects',statIssues:'Issues',statAvg:'Avg / issue',statStars:'Total Stars',statForks:'Total Forks',statTracked:'Tracked repos',coverStars:'Star coverage',coverIcons:'Icon coverage',topRepos:'Top Starred',topReposHint:'From captured snapshot',
+    insights:'Content Stats',insightsOverview:'Data Overview',statProjects:'Projects',statIssues:'Issues',statAvg:'Avg / issue',statStars:'Total Stars',statForks:'Total Forks',statTracked:'Tracked repos',coverStars:'Star coverage',coverIcons:'Icon coverage',coverIconsTip:'Projects with a cached icon / total projects (summed per issue, same as the Icons column in Data)',topRepos:'Top Starred',topReposHint:'From captured snapshot',
     snapshot:'KB',hoursAgo:'h ago',notGenerated:'Not generated',nextSync:'Runs by cron',
     manual:'Manual Actions',taskOps:'Task Operations',opHint:'Runs in background, check Logs tab',
     syncData:'Sync Data',allIcons:'All Icons',byIssue:'By Issue',starForks:'Star / Forks',
@@ -859,6 +863,7 @@ function applyI18n(){
   const tok=$('tok');if(tok)tok.placeholder=t('loginPlaceholder');
   document.querySelectorAll('[data-i18n]').forEach(el=>el.textContent=t(el.dataset.i18n));
   document.querySelectorAll('[data-i18n-ph]').forEach(el=>el.placeholder=t(el.dataset.i18nPh));
+  document.querySelectorAll('[data-i18n-title]').forEach(el=>el.title=t(el.dataset.i18nTitle));
   // 通过 title 标记的按钮/链接
   $('langBtn').title=t('lang');$('themeBtn').title=t('theme');
   const home=document.querySelector('.iconbtn.home');if(home)home.title=t('home');
@@ -930,7 +935,10 @@ function fmtNext(ts){return ts?new Date(ts*1000).toLocaleString(lang==='en'?'en-
 function esc(s){return String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}
 
 async function api(p,opt){
-  const r=await fetch(p,Object.assign({headers:{'Content-Type':'application/json'}},opt));
+  // GET 一律 no-store：后台数据随时在变，绝不复用浏览器的缓存副本
+  const o=Object.assign({headers:{'Content-Type':'application/json'}},opt);
+  if(!o.method||String(o.method).toUpperCase()==='GET')o.cache='no-store';
+  const r=await fetch(p,o);
   if(r.status===401){authed=false;showLogin(true);throw new Error('unauthorized')}
   return r.json();
 }
@@ -975,7 +983,12 @@ async function doLogin(){
     else $('loginErr').textContent=j.msg||t('loginFail');
   }catch(e){$('loginErr').textContent=t('loginErrNet')}
 }
-async function doLogout(){try{await fetch('/admin/logout',{method:'POST'})}catch(e){}authed=false;showLogin(true)}
+/* 退出登录：会话在服务端删掉后直接回首页（不再停留在登录框） */
+async function doLogout(){
+  try{await fetch('/admin/logout',{method:'POST',cache:'no-store'})}catch(e){}
+  authed=false;
+  location.href='/';
+}
 
 /* ---------- 状态渲染 ---------- */
 function pill(el,text,cls){el.className='pill '+(cls||'idle');el.textContent=text}
@@ -1021,9 +1034,12 @@ async function pollStatus(){
       $('stForks').textContent=fmtBig(ins.forkSum);
       $('stTracked').textContent=fmtBig(ins.statsCount);
       const cs=ins.reposTotal?Math.min(100,(ins.statsCount||0)/ins.reposTotal*100):0;
-      const ci=ins.reposTotal?Math.min(100,(ins.iconCount||0)/ins.reposTotal*100):0;
+      // 图标覆盖率按「已缓存图标的项目数 / 项目总数」算（与数据管理页 icons/images 汇总一致）
+      const iCov=ins.iconCovered!=null?ins.iconCovered:ins.iconCount;
+      const iTot=ins.iconTotal||ins.reposTotal;
+      const ci=iTot?Math.min(100,(iCov||0)/iTot*100):0;
       $('covStars').textContent=(ins.statsCount||0)+' / '+ins.reposTotal+' · '+cs.toFixed(1)+'%';
-      $('covIcons').textContent=(ins.iconCount||0)+' / '+ins.reposTotal+' · '+ci.toFixed(1)+'%';
+      $('covIcons').textContent=(iCov||0)+' / '+iTot+' · '+ci.toFixed(1)+'%';
       $('covStarsBar').style.width=cs.toFixed(1)+'%';
       $('covIconsBar').style.width=ci.toFixed(1)+'%';
       const top=ins.top||[];
@@ -1213,13 +1229,13 @@ function dmRenderTable(){
     +'<span>'+(lang==='en'?'Chinese md':'中文文件')+'</span>'
     +'<span>'+(lang==='en'?'English md':'英文文件')+'</span>'
     +'<span>'+(lang==='en'?'Size / Time':'大小 / 时间')+'</span>'
-    +'<span>'+(lang==='en'?'Projects':'项目数量')+'</span>'
+    +'<span title="'+(lang==='en'?'Number of projects in this issue':'本期收录的项目数')+'">'+(lang==='en'?'Projects':'项目数')+'</span>'
     +'<span title="'+(lang==='en'?'Projects using a WebP icon (real cover image or owner avatar)':'使用 WebP 图标的项目数（真实配图或 owner 头像）')+'">WebP</span>'
     +'<span title="'+(lang==='en'?'Projects using the identicon fallback icon':'使用 identicon 兜底图标的项目数')+'">SVG</span>'
     +'<span title="'+(lang==='en'?'Total icon size for this issue (deduplicated by project)':'本期图标文件总大小（按项目去重）')+'">'+(lang==='en'?'Icon size':'图标大小')+'</span>'
     +'<span title="'+(lang==='en'?'Projects with an official website (GitHub About → Website)':'已抓到官网（GitHub About 里的 Website）的项目数')+'">'+(lang==='en'?'Websites':'官网')+'</span>'
     +'<span title="'+(lang==='en'?'Projects with a cached icon / total projects':'已缓存图标的项目数 / 项目总数')+'">'+(lang==='en'?'Icons':'图标')+'</span>'
-    +'<span>Star / Forks</span>'
+    +'<span class="dm-col-star" title="'+(lang==='en'?'Projects with Star / Forks captured':'已抓到 Star / Forks 的项目数')+'">Star/Forks</span>'
     +'<span>'+(lang==='en'?'Status':'状态')+'</span>'
     +'<span>'+(lang==='en'?'Sync status':'同步状态')+'</span>'
     +'<span>'+(lang==='en'?'Actions':'操作')+'</span></div>';
@@ -1231,7 +1247,7 @@ function dmRenderTable(){
     const ip=pct(r.icons,r.images), sp=pct(r.stars,r.repos);
     const size=(r.zh?.sizeKB||0)+(r.en?.sizeKB||0);
     const mt=Math.max(r.zh?.mtime||0,r.en?.mtime||0);
-    const mdCell=(x,lc)=>x?('<a class="mono dm-dl" href="'+dl(r.issue,lc)+'" target="_blank" rel="noopener" title="'+(lang==='en'?'Preview':'预览')+'">'+x.file+'</a>'):('<span class="mono dim">'+(lang==='en'?'missing':'缺失')+'</span>');
+    const mdCell=(x,lc)=>x?('<a class="mono dm-dl" href="'+dl(r.issue,lc)+'" target="_blank" rel="noopener" title="'+esc(x.file)+' · '+(lang==='en'?'Preview':'预览')+'">'+x.file+'</a>'):('<span class="mono dim">'+(lang==='en'?'missing':'缺失')+'</span>');
     return '<div class="dm-row" data-issue="'+r.issue+'">'
       +'<span><input type="checkbox" class="dm-row-chk" value="'+r.issue+'" onchange="dmSelChanged()" '+(dmSelected.has(r.issue)?'checked':'')+'></span>'
       +'<span style="font-weight:700">'+r.issue+'</span>'
@@ -1635,6 +1651,16 @@ async function saveCfg(){
 async function boot(){
   showLogin(false);
   await loadCfg();await pollStatus();await pollLog();
+  await refreshView();
+}
+/* 按当前视图重新拉一次数据：登录后 / 页面被浏览器缓存恢复 / 切回标签页时都走这里 */
+async function refreshView(){
+  if(!authed)return;
+  const v=document.querySelector('.nav a[data-view].on');
+  const name=v?v.dataset.view:'overview';
+  if(name==='issues'){await loadIssues();await loadData()}
+  else if(name==='logs'){pollLog()}
+  else {pollStatus()}
 }
 (async function init(){
   let dark=false;
@@ -1655,6 +1681,19 @@ async function boot(){
     authed=true;boot();
   }catch(e){showLogin(true);$('loginErr').textContent=lang==='en'?'Cannot reach server':'无法连接服务'}
   setInterval(()=>{if(authed){pollStatus();if($('autoLog').checked&&!$('v-logs').classList.contains('hidden'))pollLog()}},5000);
+
+  /* 从别的页面点 logo 进来、按浏览器后退/前进回来时，页面可能整体来自 bfcache（DOM 是旧的、
+     定时器被冻结）。这里统一补一次刷新，避免看到上一轮的数据。 */
+  window.addEventListener('pageshow',function(e){
+    if(e.persisted&&authed){loadCfg();refreshView()}
+  });
+  /* 切回标签页（或在别的标签动过数据）时也补一次，10s 内不重复请求 */
+  let _visAt=0;
+  document.addEventListener('visibilitychange',function(){
+    if(document.visibilityState!=='visible'||!authed)return;
+    if(Date.now()-_visAt<10000)return;
+    _visAt=Date.now();refreshView();
+  });
 })();
 </script>
 </body>

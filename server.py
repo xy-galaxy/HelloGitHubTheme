@@ -23,6 +23,7 @@ import argparse
 import gzip
 import hashlib
 import html
+import importlib.util
 import json
 import os
 import re
@@ -32,6 +33,8 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlparse
 
@@ -476,7 +479,10 @@ def get_or_build_icon(url):
     noav = os.path.join(fo.ICON_WEBP_DIR, base + '.noavatar')
 
     def _upgradable(p):
-        return bool(p and _is_identicon_svg(p) and gh_owner(url) and not _flag_fresh(noav))
+        # 已经落成 identicon 的，如果 URL 本身是张图或 GitHub 主页，允许再试一次真图（24h 内失败过则跳过）
+        if not (p and _is_identicon_svg(p)) or _flag_fresh(noav):
+            return False
+        return bool(gh_owner(url)) or looks_like_image(url)
 
     def _out(p):
         """返回前把图标归档到所属期目录，保证期目录与统计口径一致。"""
@@ -1427,6 +1433,55 @@ def content_insights():
         _insights_cache['data'] = out
     return out
 
+# ===== 图标覆盖率（与后台「数据管理」页 icons/images 同一口径） =====
+_icon_cov_cache = {'key': None, 'data': None}
+_icon_cov_lock = threading.Lock()
+_issue_stats_mod = None
+
+
+def _issue_stats():
+    """懒加载 scripts/issue_stats.py，复用它的解析口径，避免两处统计漂移。"""
+    global _issue_stats_mod
+    if _issue_stats_mod is None:
+        p = os.path.join(ROOT, 'scripts', 'issue_stats.py')
+        spec = importlib.util.spec_from_file_location('hg_issue_stats', p)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _issue_stats_mod = mod
+    return _issue_stats_mod
+
+
+def _icon_coverage():
+    """已缓存图标的项目数 / 项目总数（按期汇总）。
+
+    icons / images 与「数据管理」页每行最后那列「图标 N/M」完全一致：
+    每个 md 条目一个项目，图标按首图（无首图取项目主页）的 md5[:12] 查本地缓存。
+    结果按分钟级缓存，图标补抓后最多 1 分钟生效。
+    """
+    try:
+        mtimes = (os.path.getmtime(MD_DIR),
+                  os.path.getmtime(ICONS_DIR),
+                  os.path.getmtime(os.path.join(ICONS_DIR, '.index', 'webp')),
+                  os.path.getmtime(os.path.join(ICONS_DIR, '.index', 'svg')))
+    except OSError:
+        mtimes = (0, 0, 0, 0)
+    key = (mtimes, int(time.time() // 60))
+    with _icon_cov_lock:
+        if _icon_cov_cache['key'] == key and _icon_cov_cache['data']:
+            return _icon_cov_cache['data']
+    out = {'icons': 0, 'images': 0}
+    try:
+        rows = _issue_stats().collect(None)
+        out['icons'] = sum(int(r.get('icons') or 0) for r in rows)
+        out['images'] = sum(int(r.get('images') or 0) for r in rows)
+    except Exception as e:
+        log('图标覆盖率统计失败: %r' % (e,))
+    with _icon_cov_lock:
+        _icon_cov_cache['key'] = key
+        _icon_cov_cache['data'] = out
+    return out
+
+
 _stars_cache = {'key': None, 'data': None}
 RE_MD_CARD = re.compile(r'^(\d+)、\[([^\]]+)\]\(([^)]+)\)[：:]\s*(.*)$')
 RE_MD_IMG = re.compile(r'<img\s+src=[\'"]([^\'"]+)[\'"]', re.I)
@@ -1863,8 +1918,12 @@ def _stars_cards_html(rows, is_en, T, IC, start=1):
         else:
             issue_html = '<span>' + T['noIssue'] + '</span>'
         if n:
-            meta_owner = ('<span>#' + str(n) + ' · @' + html.escape(owner)
-                          + ' ' + T['shared'] + '</span>')
+            # 英文语序是「shared by @owner」，中文是「@owner 分享」，不能直接拼
+            if is_en:
+                meta_owner = ('<span>#' + str(n) + ' · ' + T['shared'] + ' @' + html.escape(owner) + '</span>')
+            else:
+                meta_owner = ('<span>#' + str(n) + ' · @' + html.escape(owner)
+                              + ' ' + T['shared'] + '</span>')
         else:
             meta_owner = '<span class="ow">' + html.escape(owner) + '</span>'
         out.append(
@@ -1891,6 +1950,1263 @@ def _stars_cards_html(rows, is_en, T, IC, start=1):
             + '</div></div></div>')
 
     return ''.join(out)
+
+
+# ===================== 发现宝藏（社区提交的 GitHub 项目，按点击量排序） =====================
+DISCOVER_FILE = os.path.join(DATA, 'discover.json')
+_discover_lock = threading.RLock()
+_discover_click_seen = {}     # (ip, id) -> ts，防重复刷点击
+_discover_sub_seen = {}       # ip -> [ts,…]，提交频率限制
+_discover_refreshing = False
+_discover_refresh_at = 0.0
+
+_DISCOVER_MAX = 500           # 榜单上限，超出后不再接受新提交
+_DISCOVER_SUB_PER_HOUR = 60   # 单 IP 每小时最多提交多少个（反向代理后全站共用一个出口时也够用）
+_DISCOVER_CLICK_GAP = 1800    # 同一 IP 对同一项目 30 分钟只计一次点击
+
+
+def _discover_load():
+    """读榜单。文件缺失/损坏一律当空榜，不抛异常（首次部署 data 卷是空的）。"""
+    try:
+        with open(DISCOVER_FILE, encoding='utf-8') as f:
+            raw = json.load(f)
+    except Exception:
+        return []
+    items = raw.get('items') if isinstance(raw, dict) else raw
+    out = []
+    for x in (items or []):
+        if not isinstance(x, dict):
+            continue
+        repo = str(x.get('repo') or '').strip()
+        if not repo or '/' not in repo:
+            continue
+        x['repo'] = repo
+        x['id'] = str(x.get('id') or repo.lower())
+        x['clicks'] = int(x.get('clicks') or 0)
+        x['stars'] = int(x.get('stars') or 0)
+        out.append(x)
+    return out
+
+
+def _discover_save(items):
+    """原子写：先写 .tmp 再 replace；替换前把上一版留成 .bak，误删可一键找回。"""
+    os.makedirs(DATA, exist_ok=True)
+    tmp = DISCOVER_FILE + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump({'items': items, 'updated': time.strftime('%Y-%m-%dT%H:%M:%S')},
+                  f, ensure_ascii=False, indent=1)
+    try:
+        if os.path.getsize(DISCOVER_FILE) > 2:
+            with open(DISCOVER_FILE, 'rb') as src, open(DISCOVER_FILE + '.bak', 'wb') as dst:
+                dst.write(src.read())
+    except OSError:
+        pass
+    os.replace(tmp, DISCOVER_FILE)
+
+
+def _discover_rank(items):
+    """排序：点击量优先，其次 Star（同为 0 点击时让优质项目靠前），最后按提交时间。"""
+    return sorted(items, key=lambda x: (-int(x.get('clicks') or 0),
+                                        -int(x.get('stars') or 0),
+                                        str(x.get('added') or '')))
+
+
+def _discover_parse(raw):
+    """把用户输入规整成 (owner, repo)。只认 github.com 链接或 owner/repo 写法。"""
+    s = str(raw or '').strip()
+    if not s or len(s) > 300:
+        return None
+    s = re.split(r'[?#]', s, 1)[0]
+    s = re.sub(r'^(?:https?|git)://', '', s, flags=re.I)
+    s = re.sub(r'^www\.', '', s, flags=re.I)
+    s = s.rstrip('/')
+    if s.lower().endswith('.git'):
+        s = s[:-4]
+    if s.lower().startswith('github.com/'):
+        s = s[len('github.com/'):]
+    elif s.lower().startswith('api.github.com/repos/'):
+        s = s[len('api.github.com/repos/'):]
+    elif '/' not in s:
+        return None
+    parts = [p for p in s.split('/') if p]
+    if len(parts) != 2:
+        return None
+    owner, repo = parts
+    if not re.match(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,38}$', owner):
+        return None
+    if not re.match(r'^[A-Za-z0-9._-]{1,100}$', repo):
+        return None
+    if repo in ('.', '..'):
+        return None
+    return owner, repo
+
+
+def _gh_repo_meta(owner, repo):
+    """读 GitHub 仓库信息：返回 (data|None, 状态串 ''/404/rate/net/http)。
+    零第三方依赖：先 urllib，失败再退回 curl（Windows 上 urllib 偶有证书问题）。"""
+    api = 'https://api.github.com/repos/%s/%s' % (quote(owner, safe=''), quote(repo, safe=''))
+    hdrs = {'Accept': 'application/vnd.github+json',
+            'User-Agent': 'HelloGitHubTheme-discover'}
+    tok = (os.environ.get('GH_TOKEN') or os.environ.get('GITHUB_TOKEN') or '').strip()
+    if tok:
+        hdrs['Authorization'] = 'Bearer ' + tok
+    code, body = 0, ''
+    try:
+        req = urllib.request.Request(api, headers=hdrs)
+        with urllib.request.urlopen(req, timeout=12) as r:
+            code, body = int(r.status), r.read().decode('utf-8', 'replace')
+    except urllib.error.HTTPError as e:
+        code = int(e.code)
+        try:
+            body = e.read().decode('utf-8', 'replace')
+        except Exception:
+            body = ''
+    except Exception:
+        try:
+            cmd = ['curl', '-sS', '-m', '12', '-w', '\n%{http_code}']
+            for k, v in hdrs.items():
+                cmd += ['-H', '%s: %s' % (k, v)]
+            cmd.append(api)
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+            body, _, c = (r.stdout or '').rpartition('\n')
+            code = int(c or 0)
+        except Exception:
+            return None, 'net'
+    if code == 404:
+        return None, '404'
+    if code in (403, 429):
+        return None, 'rate'
+    if code != 200:
+        return None, 'net' if not code else 'http'
+    try:
+        d = json.loads(body)
+    except Exception:
+        return None, 'json'
+    if not isinstance(d, dict) or not d.get('full_name'):
+        return None, 'http'
+    return d, ''
+
+
+def _discover_page_info(owner, repo):
+    """不带 API 的兜底：抓一次仓库页 HTML，解析简介 / Star / 主语言。
+    GitHub 的 REST API 匿名只有 60 次/小时，公开站点很容易打满；仓库页 HTML 没有这个限制。
+    返回 (info|None, 'ok'|'404'|'http'|'net')。"""
+    url = 'https://github.com/%s/%s' % (quote(owner, safe=''), quote(repo, safe=''))
+    tmp = ''
+    try:
+        fd, tmp = tempfile.mkstemp(suffix='.html')
+        os.close(fd)
+        r = subprocess.run(['curl', '-sSL', '-m', '15', '-o', tmp, '-w', '%{http_code}', url],
+                           capture_output=True, text=True, timeout=25)
+        code = int((r.stdout or '0').strip() or 0)
+        if not code:
+            return None, 'net'
+        if code == 404:
+            return None, '404'
+        if code >= 400:
+            return None, 'http'
+        with open(tmp, encoding='utf-8', errors='replace') as f:
+            raw = f.read(800000)
+    except Exception:
+        return None, 'net'
+    finally:
+        if tmp:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+    if 'repo-stars-counter-star' not in raw and '<title>' not in raw:
+        return None, 'http'
+    return _discover_html_meta(owner, repo, raw), 'ok'
+
+
+def _discover_html_meta(owner, repo, raw):
+    """从仓库页 HTML 里抠出简介 / Star / Forks / 官网 / 主语言。
+    页面里同时有渲染好的计数标签和内嵌 JSON（"stargazerCount":N），两处都试着取，
+    GitHub 改版时只要有一处还在就能出数。"""
+    info = {'desc': '', 'stars': 0, 'forks': 0, 'home': '', 'lang': ''}
+    for tag in re.findall(r'<meta[^>]*>', raw):
+        if 'og:description' in tag or 'name="description"' in tag:
+            m = re.search(r'content="([^"]*)"', tag)
+            if m and m.group(1).strip():
+                txt = html.unescape(m.group(1)).strip()
+                # GitHub 会拼上「 - owner/repo」，去掉这层尾巴
+                txt = re.sub(r'\s+-\s+' + re.escape(owner) + r'/' + re.escape(repo) + r'\s*$',
+                             '', txt, flags=re.I)
+                txt = re.sub(r'^Contribute to .* development by creating an account on GitHub\.?$',
+                             '', txt, flags=re.I)
+                txt = re.sub(r'^:\w+:', '', txt).strip()
+                info['desc'] = txt[:300]
+                break
+
+    def _num(pats):
+        for pat in pats:
+            m = re.search(pat, raw)
+            if m:
+                try:
+                    return int(m.group(1).replace(',', '').strip())
+                except (ValueError, IndexError):
+                    continue
+        return 0
+
+    info['stars'] = _num([r'id="repo-stars-counter-star"[^>]*?title="([\d,]+)"',
+                          r'"stargazerCount":(\d+)'])
+    info['forks'] = _num([r'id="repo-network-counter"[^>]*?title="([\d,]+)"',
+                          r'"forksCount":(\d+)'])
+
+    # 官网：仓库 About 区里那条加粗外链（排除 GitHub 自家域名）
+    _bad_hosts = ('github.com', 'githubusercontent.com', 'github.blog', 'docs.github.com')
+    for m in re.finditer(r'<a[^>]*class="[^"]*text-bold[^"]*"[^>]*href="(https?://[^"]+)"', raw):
+        u = html.unescape(m.group(1))
+        host = (urlparse(u).netloc or '').lower()
+        if any(host == x or host.endswith('.' + x) for x in _bad_hosts):
+            continue
+        info['home'] = u[:300]
+        break
+
+    m = re.search(r'<span class="color-fg-default text-bold mr-1">([^<]{1,40})</span>', raw)
+    if m:
+        info['lang'] = html.unescape(m.group(1)).strip()[:40]
+    return info
+
+
+# ===== README 首图：图标的第二来源（比头像更贴项目本身）=====
+_DISCOVER_BADGE_HINTS = ('shields.io', 'badgen.net', 'badge', 'travis-ci', 'circleci',
+                         'codecov.io', 'coveralls.io', 'gitter.im', 'opencollective.com',
+                         'appveyor', 'actions/workflows', 'api.codacy', 'snyk.io',
+                         'deepsource', 'goreportcard', 'hits.sh', 'visitor-badge')
+# README 里这些图不适合当项目图标：动图、宽幅横幅、截图
+_DISCOVER_BAD_IMG = ('.gif', '.apng', '.svg', 'banner', 'cover', 'screenshot', 'snapshot',
+                     'demo', 'preview', 'poster', 'hero', 'widget', 'recommend', 'star-history',
+                     'starchart', 'trendshift', 'contrib.rocks', 'profile-summary',
+                     'github-profile', 'visitor')
+
+
+def _discover_icon_ok(url):
+    """README 图是否适合当图标：动图/横幅/截图一律退回 owner 头像。"""
+    u = str(url or '').lower()
+    if not u:
+        return False
+    return not any(k in u for k in _DISCOVER_BAD_IMG)
+
+
+def _http_get_text(url, limit=400000, timeout=15):
+    """取文本（README 原文等）：urllib 优先，失败退回 curl。取不到返回 None。"""
+    hdrs = {'User-Agent': 'HelloGitHubTheme-discover'}
+    try:
+        req = urllib.request.Request(url, headers=hdrs)
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            if int(getattr(r, 'status', 200)) >= 400:
+                return None
+            return r.read(limit).decode('utf-8', 'replace')
+    except Exception:
+        pass
+    try:
+        r = subprocess.run(['curl', '-sSL', '-m', str(timeout), url],
+                           capture_output=True, timeout=timeout + 8)
+        if r.returncode != 0 or not r.stdout:
+            return None
+        return r.stdout[:limit].decode('utf-8', 'replace')
+    except Exception:
+        return None
+
+
+def _discover_first_image(owner, repo):
+    """README 里第一张可用配图（跳过徽章）：markdown 或 <img> 两种写法都认。
+    相对路径按 raw.githubusercontent 解析；取不到返回空串。"""
+    raw = ''
+    for fn in ('README.md', 'readme.md', 'README.MD', 'README.markdown', 'README.rst', 'README'):
+        raw = _http_get_text('https://raw.githubusercontent.com/%s/%s/HEAD/%s' % (owner, repo, fn))
+        if raw:
+            break
+    if not raw:
+        return ''
+    cands = []
+    for m in re.finditer(r'!\[[^\]]*\]\(\s*<?([^)\s>]+)', raw):
+        cands.append(m.group(1))
+    for m in re.finditer(r'<img[^>]+src=["\']([^"\']+)', raw, re.I):
+        cands.append(m.group(1))
+    base = 'https://raw.githubusercontent.com/%s/%s/HEAD/' % (owner, repo)
+    for u in cands:
+        u = html.unescape(u).strip().strip('"\'')
+        if not u or u.startswith('data:'):
+            continue
+        low = u.lower()
+        if any(h in low for h in _DISCOVER_BADGE_HINTS):
+            continue
+        if any(h in low for h in _DISCOVER_BAD_IMG):
+            continue
+        if u.startswith('//'):
+            u = 'https:' + u
+        elif u.startswith('/'):
+            u = 'https://raw.githubusercontent.com' + u
+        elif not re.match(r'^https?://', u, re.I):
+            u = base + u.lstrip('./')
+        if not re.match(r'^https?://[^\s]+$', u, re.I):
+            continue
+        return u[:400]
+    return ''
+
+
+def _discover_fetch_meta(owner, repo):
+    """抓一个仓库的完整元信息（Star / Forks / 官网 / 简介 / 主语言 / 图标源）。
+    顺序：REST API（最全，匿名 60 次/小时）→ 仓库页 HTML（无此限制）→ README 首图补充图标。
+    返回 (meta|None, status)，status ∈ 'ok' / 'notfound' / 'net'。"""
+    full = '%s/%s' % (owner, repo)
+    meta = {'name': full, 'desc': '', 'lang': '', 'stars': 0, 'forks': 0, 'home': '',
+            'icon': '', 'avatar': '', 'url': 'https://github.com/' + full}
+    d, st = _gh_repo_meta(owner, repo)
+    if st == '404':
+        return None, 'notfound'
+    if d:
+        meta['name'] = str(d.get('full_name') or full)[:140]
+        meta['desc'] = str(d.get('description') or '')[:300]
+        meta['lang'] = str(d.get('language') or '')[:40]
+        try:
+            meta['stars'] = int(d.get('stargazers_count') or 0)
+        except (TypeError, ValueError):
+            meta['stars'] = 0
+        try:
+            meta['forks'] = int(d.get('forks_count') or 0)
+        except (TypeError, ValueError):
+            meta['forks'] = 0
+        home = str(d.get('homepage') or '').strip()
+        if home:
+            meta['home'] = home[:300]
+        av = str(((d.get('owner') or {}).get('avatar_url') or ''))[:300]
+        meta['avatar'] = av
+        if d.get('html_url'):
+            meta['url'] = str(d.get('html_url'))[:300]
+    else:
+        info, st2 = _discover_page_info(owner, repo)
+        if st2 == '404':
+            return None, 'notfound'
+        if not info:
+            return None, 'net'
+        for k in ('desc', 'lang', 'home'):
+            if info.get(k):
+                meta[k] = str(info[k])[:300]
+        meta['stars'] = int(info.get('stars') or 0)
+        meta['forks'] = int(info.get('forks') or 0)
+    # 图标：README 首图优先，其次 owner 头像（get_or_build_icon 拿头像失败会自动退 identicon）
+    # 头像兜底用仓库页 URL：图标管线认这个形式，能取 owner 头像，取不到再退 identicon，
+    # 且之后网络恢复时会自动把 identicon 升级成真头像（直接给 xxx.png 不会升级）
+    avatar = meta.get('avatar') or ('https://github.com/%s.png?size=200' % owner)
+    meta['avatar'] = avatar
+    img = _discover_first_image(owner, repo)
+    meta['icon'] = img if _discover_icon_ok(img) else avatar
+    return meta, 'ok'
+
+
+def _discover_item_from_meta(owner, repo, meta):
+    """把抓到的元信息落到条目字段上（字段名与存储/渲染保持一致）。"""
+    it = {'repo': '%s/%s' % (owner, repo),
+          'url': meta.get('url') or ('https://github.com/%s/%s' % (owner, repo)),
+          'name': str(meta.get('name') or '%s/%s' % (owner, repo))[:140],
+          'desc': str(meta.get('desc') or '')[:300],
+          'lang': str(meta.get('lang') or '')[:40],
+          'stars': int(meta.get('stars') or 0),
+          'forks': int(meta.get('forks') or 0),
+          'home': str(meta.get('home') or '')[:300],
+          'icon': str(meta.get('icon') or '')[:400],
+          'avatar': str(meta.get('avatar') or '')[:400],
+          'metaAt': time.strftime('%Y-%m-%dT%H:%M:%S'),
+          'tries': 0}
+    return it
+
+
+def _discover_apply_info(it, info):
+    """把 HTML 兜底解析到的信息写回条目（只覆盖非空字段，不动 API 已填好的值）。"""
+    for k in ('desc', 'lang'):
+        if info.get(k):
+            it[k] = str(info[k])[:300 if k == 'desc' else 40]
+    if info.get('stars'):
+        it['stars'] = int(info['stars'])
+    return it
+
+
+def _discover_apply_meta(it, meta):
+    """把抓到的元信息合并进条目：只覆盖抓到的字段，保留超管手填的名称/描述。"""
+    for k in ('name', 'url', 'lang', 'home', 'icon', 'avatar'):
+        if meta.get(k):
+            it[k] = str(meta[k])[:400 if k in ('icon', 'avatar') else 300]
+    if meta.get('desc'):
+        it['desc'] = str(meta['desc'])[:300]
+    for k in ('stars', 'forks'):
+        try:
+            it[k] = int(meta.get(k) or 0)
+        except (TypeError, ValueError):
+            it[k] = 0
+    it['metaAt'] = time.strftime('%Y-%m-%dT%H:%M:%S')
+    it['tries'] = 0
+    return it
+
+
+def _discover_needs_meta(x, stale_days=7):
+    """是否需要补抓：Star/Forks/图标/官网任一缺失，或距上次抓取超过 stale_days 天。"""
+    if not (x.get('icon') or x.get('avatar')):
+        return True
+    if not x.get('stars') and not x.get('forks'):
+        return True
+    at = str(x.get('metaAt') or '')
+    if not at:
+        return True
+    cut = time.strftime('%Y-%m-%dT%H:%M:%S', time.localtime(time.time() - stale_days * 86400))
+    return at < cut
+
+
+def _discover_bg_refresh(items=None):
+    """后台补元信息：提交时 API 限额/网络失败的项目，下次有人打开页面时静默补齐。
+    一次最多 5 条、5 分钟内只跑一轮，避免把接口打成爬虫。"""
+    global _discover_refreshing, _discover_refresh_at
+    with _discover_lock:
+        if _discover_refreshing or (time.time() - _discover_refresh_at) < 300:
+            return
+        pool = items if items is not None else _discover_load()
+        todo = [x['id'] for x in pool
+                if int(x.get('tries') or 0) < 6 and _discover_needs_meta(x)][:5]
+        if not todo:
+            return
+        _discover_refreshing = True
+        _discover_refresh_at = time.time()
+
+    def run():
+        global _discover_refreshing
+        try:
+            for did in todo:
+                cur = None
+                with _discover_lock:
+                    for x in _discover_load():
+                        if x['id'] == did:
+                            cur = dict(x)
+                            break
+                if not cur:
+                    continue
+                owner, _, repo = cur['repo'].partition('/')
+                meta, st = _discover_fetch_meta(owner, repo)
+                if not meta and st == 'net':
+                    # 代理/网络抖动导致的一次失败不算数，隔 2 秒重试一次
+                    time.sleep(2)
+                    meta, st = _discover_fetch_meta(owner, repo)
+                with _discover_lock:
+                    rows = _discover_load()
+                    for x in rows:
+                        if x['id'] != did:
+                            continue
+                        if meta:
+                            _discover_apply_meta(x, meta)
+                            # 首次补抓就把图标落盘，之后打开页面直接命中本地文件
+                            if meta.get('icon'):
+                                try:
+                                    get_or_build_icon(meta['icon'])
+                                except Exception:
+                                    pass
+                        else:
+                            # 仓库不可见 / 网络失败：累计次数，超过 6 次不再重试
+                            x['tries'] = int(x.get('tries') or 0) + 1
+                        break
+                    _discover_save(rows)
+                time.sleep(0.6)
+        finally:
+            _discover_refreshing = False
+
+    threading.Thread(target=run, daemon=True).start()
+
+
+def _discover_sub_ok(ip):
+    now = time.time()
+    with _discover_lock:
+        arr = [t for t in _discover_sub_seen.get(ip, []) if now - t < 3600]
+        if len(arr) >= _DISCOVER_SUB_PER_HOUR:
+            _discover_sub_seen[ip] = arr
+            return False
+        arr.append(now)
+        _discover_sub_seen[ip] = arr
+        return True
+
+
+def _discover_click_ok(ip, did):
+    now = time.time()
+    with _discover_lock:
+        for k, ts in list(_discover_click_seen.items()):
+            if now - ts > 86400:
+                _discover_click_seen.pop(k, None)
+        if now - (_discover_click_seen.get((ip, did)) or 0) < _DISCOVER_CLICK_GAP:
+            return False
+        _discover_click_seen[(ip, did)] = now
+        return True
+
+
+def _discover_ui(lang):
+    """发现宝藏页文案（与榜单页同一套顶栏字段，保证顶栏逐像素一致）。"""
+    is_en = (lang == 'en')
+    return {
+        'title': 'Hidden Gems' if is_en else '发现宝藏',
+        'logoSub': 'Open Source Collection · Hidden Gems' if is_en else '开源项目清单 · 发现宝藏',
+        'fav': 'My favorites' if is_en else '我的收藏',
+        'favSearch': 'Search favorites' if is_en else '搜索收藏',
+        'theme': 'Toggle theme' if is_en else '切换主题',
+        'lang': 'Switch language' if is_en else '切换语言',
+        'langShort': '中' if is_en else 'EN',
+        'search': 'Search name, description or link…' if is_en else '搜索项目名、简介、链接…',
+        'searchShort': 'Search' if is_en else '搜索项目',
+        'clear': 'Clear' if is_en else '清除',
+        'h1': 'Hidden Gems' if is_en else '发现宝藏',
+        'lead': ('Projects submitted by the community, ranked by clicks.'
+                 if is_en else '社区提交的 GitHub 项目，按点击量排序'),
+        'total': ('{n} projects' if is_en else '{n} 个项目'),
+        'ph': 'GitHub project link' if is_en else 'GitHub 项目链接',
+        'submit': 'Submit' if is_en else '提交',
+        'submitBtn': 'Submit project' if is_en else '提交项目',
+        'modalTitle': 'Submit a project' if is_en else '提交项目',
+        'modalEdit': 'Edit gem' if is_en else '编辑项目',
+        'cancel': 'Cancel' if is_en else '取消',
+        'save': 'Save' if is_en else '保存',
+        'saving': 'Saving…' if is_en else '保存中…',
+        'autoFetch': 'Auto fill' if is_en else '自动抓取',
+        'fetching': 'Fetching…' if is_en else '抓取中…',
+        'fetched': 'Fetched from GitHub.' if is_en else '已从 GitHub 抓取，可继续手动修改',
+        'needLogin': 'Admin sign-in required.' if is_en else '请先登录后台管理',
+        'deleted': 'Deleted.' if is_en else '已删除',
+        'saved': 'Saved.' if is_en else '已保存',
+        'edit': 'Edit' if is_en else '编辑',
+        'delete': 'Delete' if is_en else '删除',
+        'confirmDel': 'This project will be removed from the board. This cannot be undone.'
+                      if is_en else '删除后将从榜单中移除，且无法恢复。',
+        'deleting': 'Deleting…' if is_en else '删除中…',
+        'fLink': 'Repository URL' if is_en else '项目链接',
+        'fNameZh': 'Chinese name' if is_en else '中文名称',
+        'fNameEn': 'English name' if is_en else '英文名称',
+        'fDescZh': 'Chinese description' if is_en else '中文描述',
+        'fDescEn': 'English description' if is_en else '英文描述',
+        'byTxt': 'Shared by {n}' if is_en else '由 {n} 分享',
+        'export': 'Export' if is_en else '导出',
+        'import': 'Import' if is_en else '导入',
+        'importBusy': 'Importing…' if is_en else '导入中…',
+        'importBad': 'Not a valid export file.' if is_en else '文件格式不对，请选择导出的 JSON 文件',
+        'importDone': ('Imported {a} new projects, skipped {s} existing.'
+                       if is_en else '导入完成：新增 {a} 个，跳过 {s} 个已存在'),
+        'importNone': ('Nothing new — all {s} projects are already on the board.'
+                       if is_en else '没有新项目，{s} 个都已存在'),
+        'exportEmpty': 'The board is empty.' if is_en else '榜单还是空的，没有可导出的项目',
+        'site': 'Site' if is_en else '官网',
+        'hint': ('Paste a GitHub repository link. One submission adds it to the board.'
+                 if is_en else '粘贴 GitHub 仓库链接即可收录，无需登录；重复提交会自动去重'),
+        'clicks': 'clicks' if is_en else '次点击',
+        'stars': 'stars' if is_en else 'Stars',
+        'empty': ('Nothing here yet — be the first to submit a gem.'
+                  if is_en else '还没有人提交，来做第一个分享宝藏的人吧'),
+        'loading': 'Submitting…' if is_en else '提交中…',
+        'okMsg': 'Added. Thanks for sharing!' if is_en else '提交成功，感谢分享！',
+        'inList': 'This project is already on the board.' if is_en else '该项目已经在榜单里了',
+        'badUrl': ('Only GitHub repository links are accepted, e.g. https://github.com/owner/repo'
+                   if is_en else '请填 GitHub 仓库链接，例如 https://github.com/owner/repo'),
+        'notFound': 'Repository not found (private or deleted).' if is_en else '仓库不存在或已设为私有',
+        'full': 'The board is full. Try again later.' if is_en else '榜单已满，请稍后再试',
+        'tooMany': 'Too many submissions, please try again later.' if is_en else '提交过于频繁，请稍后再试',
+        'netErr': 'Request failed, please retry.' if is_en else '提交失败，请稍后重试',
+        'noMatch': 'No matching projects.' if is_en else '没有匹配的项目',
+        'newBadge': 'NEW' if is_en else '新',
+        'sortHot': 'Hottest' if is_en else '最热',
+        'sortNew': 'Newest' if is_en else '最新',
+        'sortStar': 'Most starred' if is_en else '星标最多',
+        'clicksSum': 'total clicks' if is_en else '总点击',
+        'statsUnit': 'projects' if is_en else '个项目',
+        'addedOn': 'Added' if is_en else '收录',
+        'ranked': ('{n} gems' if is_en else '共 {n} 个'),
+    }
+
+
+def _safe_http(u):
+    """把项目官网洗成可安全放进 href 的地址：
+    只放行 http(s)；没写协议但像域名的补 https://；javascript:/data: 之类一律丢弃。"""
+    u = str(u or '').strip()
+    if not u:
+        return ''
+    if u.lower().startswith(('http://', 'https://')):
+        return u
+    if ':' in u.split('/')[0]:      # javascript: / data: / mailto: ...
+        return ''
+    return 'https://' + u.lstrip('/')
+
+
+def build_discover_page(lang='zh', admin=False):
+    """公开页 /discover?lang=zh|en：社区提交的 GitHub 项目，按点击量排序。"""
+    is_en = (lang == 'en')
+    T = _discover_ui(lang)
+    items = _discover_rank(_discover_load())
+    _discover_bg_refresh(items)
+
+    star_ico = ('<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">'
+                '<path d="M8 1.3l2 4.1 4.5.7-3.2 3.2.8 4.5L8 11.6 3.9 13.8l.8-4.5L1.5 6.1 6 5.4z"/></svg>')
+    fork_ico = ('<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"'
+                ' stroke-linecap="round" aria-hidden="true">'
+                '<circle cx="4" cy="3" r="1.7"/><circle cx="12" cy="3" r="1.7"/><circle cx="8" cy="13" r="1.7"/>'
+                '<path d="M4 4.7v2.1c0 1.1.9 2 2 2h4c1.1 0 2-.9 2-2V4.7M8 8.8v2.5"/></svg>')
+    home_ico = ('<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"'
+                ' stroke-linecap="round" aria-hidden="true">'
+                '<circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c1.8 1.7 2.7 3.7 2.7 6S9.8 12.3 8 14'
+                'C6.2 12.3 5.3 10.3 5.3 8S6.2 3.7 8 2z"/></svg>')
+    new_cut = time.strftime('%Y-%m-%dT%H:%M:%S', time.localtime(time.time() - 7 * 86400))
+    total_clicks = sum(int(x.get('clicks') or 0) for x in items)
+
+    cards = []
+    for i, it in enumerate(items[:_DISCOVER_MAX], 1):
+        repo = it['repo']
+        owner, _, rname = repo.partition('/')
+        url = _safe_http(it.get('url')) or ('https://github.com/' + repo)
+        seed = (it.get('icon') or it.get('avatar')
+                or ('https://github.com/' + owner + '.png?size=200'))
+        star_n = int(it.get('stars') or 0)
+        fork_n = int(it.get('forks') or 0)
+        home = _safe_http(it.get('home'))
+        lang_name = it.get('lang') or ''
+        click_n = int(it.get('clicks') or 0)
+        added = str(it.get('added') or '')
+        added_txt = (added[5:7] + '/' + added[8:10]) if len(added) >= 10 else ''
+        is_new = added >= new_cut
+        rank_cls = (' r' + str(i)) if i <= 3 else ''
+        # 标题：中文页用中文名，英文页只用英文名 —— 都没填就退回仓库名（不含 owner）
+        short_name = rname or repo.split('/')[-1]
+        name_zh = str(it.get('nameZh') or '').strip()
+        name_en = str(it.get('nameEn') or '').strip()
+        title = (name_en or short_name) if is_en else (name_zh or name_en or short_name)
+        desc = str((it.get('enDesc') if is_en else '') or it.get('desc') or '').strip()
+        if is_en and not desc:
+            desc = str(it.get('desc') or '').strip()
+        search_txt = ' '.join(x for x in (repo, title, name_zh, name_en, desc,
+                                          str(it.get('desc') or ''), str(it.get('enDesc') or ''),
+                                          lang_name) if x)
+        # 页脚左侧：这个项目是谁的（GitHub 仓库 owner）；右侧：Star / Forks / 官网
+        by_html = '<span class="dby">' + T['byTxt'].format(
+            n='<a href="https://github.com/' + html.escape(quote(owner, safe=''), quote=True)
+              + '" target="_blank" rel="noopener">' + html.escape(owner) + '</a>') + '</span>'
+        foot = []
+        if star_n:
+            foot.append('<span class="dst">' + star_ico + _fmt_num(star_n) + '</span>')
+        if fork_n:
+            foot.append('<span class="dfo">' + fork_ico + _fmt_num(fork_n) + '</span>')
+        if home:
+            foot.append('<a class="dhome" href="' + html.escape(home, quote=True) + '" target="_blank"'
+                        ' rel="noopener" title="' + html.escape(home, quote=True) + '">'
+                        + home_ico + T['site'] + '</a>')
+        acts = ''
+        if admin:
+            acts = ('<div class="dacts">'
+                    '<button class="dact" type="button" data-act="edit" data-id="'
+                    + html.escape(it['id'], quote=True) + '">' + T['edit'] + '</button>'
+                    '<button class="dact del" type="button" data-act="del" data-id="'
+                    + html.escape(it['id'], quote=True) + '">' + T['delete'] + '</button>'
+                    '</div>')
+        cards.append(
+            '<div class="dcard' + rank_cls + (' adm' if admin else '') + '"'
+            ' data-id="' + html.escape(it['id'], quote=True) + '"'
+            ' data-clicks="' + str(click_n) + '"'
+            ' data-stars="' + str(star_n) + '"'
+            ' data-added="' + html.escape(added, quote=True) + '"'
+            ' data-q="' + html.escape(search_txt, quote=True) + '"'
+            ' title="' + html.escape(repo + (' — ' + desc if desc else ''), quote=True) + '">'
+            '<a class="dcard-hit" href="' + html.escape(url, quote=True) + '" target="_blank" rel="noopener"'
+            ' aria-label="' + html.escape(repo, quote=True) + '"></a>'
+            + acts +
+            '<div class="dcard-top">'
+            '<span class="drk">' + str(i) + '</span>'
+            '<span class="dico-wrap"><span class="dph">' + html.escape((owner or repo)[:1]) + '</span>'
+            '<img class="dico" src="' + html.escape(_icon_src(seed), quote=True) + '" alt=""'
+            + _img_load_attrs(i) + ' onload="this.classList.add(\'ok\')" onerror="this.remove()"></span>'
+            '<div class="dnames">'
+            '<div class="dname-line"><span class="drepo">' + html.escape(title) + '</span>'
+            + ('<span class="dnew">' + T['newBadge'] + '</span>' if is_new else '') + '</div>'
+            '<div class="dsub-row">'
+            + ('<span class="drepo-path">' + html.escape(repo) + '</span>' if title != repo else '')
+            + ('<span class="dtag">' + html.escape(lang_name) + '</span>' if lang_name else '')
+            + ('<span class="dadd">' + T['addedOn'] + ' ' + added_txt + '</span>' if added_txt else '')
+            + '</div></div></div>'
+            + ('<div class="ddesc">' + html.escape(desc) + '</div>' if desc else '<div class="ddesc"></div>')
+            + '<div class="dcard-foot">' + by_html
+            + '<span class="dfoot-r">' + ''.join(foot) + '</span>'
+            '</div>'
+            '</div>')
+    body = ''.join(cards) or ('<div class="dempty" id="dempty">' + T['empty'] + '</div>')
+
+    # ===== 右侧信息栏数据（结构 / 吸顶 / 盲盒交互来自 assets/sidebar.js，与首页、排行榜页共用）=====
+    _new_n = sum(1 for x in items if str(x.get('added') or '') >= new_cut)
+    # 排行榜：与首页 / 排行榜页同一份数据（GitHub 日榜，缺失时回退最近 3 个月 Star 榜）
+    _rank = _side_rank(_read_trending(), is_en)
+    _gh_a = '<a href="https://github.com/521xueweihan/HelloGitHub.git" target="_blank" rel="noopener">HelloGitHub</a>'
+    _trend_a = ('<a href="https://github.com/trending?spoken_language_code=" target="_blank" rel="noopener">GitHub Trends</a>'
+                if is_en else
+                '<a href="https://github.com/trending?spoken_language_code=" target="_blank" rel="noopener">GitHub 趋势</a>')
+    # 小贴士：与首页 / 排行榜页同一句话，保持一致
+    if is_en:
+        _tips = ('Live data from {repo} ({n} issues, newest first) plus {trend} leaderboard.'
+                 .format(repo=_gh_a, n=_issue_total(), trend=_trend_a))
+    else:
+        _tips = ('数据实时来自 {repo} 官方仓库 {n} 期月刊（按最新靠前）及 {trend} 榜单。'
+                 .format(repo=_gh_a, n=_issue_total(), trend=_trend_a))
+    sidebar_cfg = {
+        'lang': 'en' if is_en else 'zh',
+        'stats': [
+            {'v': '{:,}'.format(len(items)), 'l': ('gems' if is_en else '个宝藏')},
+            {'v': _fmt_num(total_clicks), 'l': ('clicks' if is_en else '总点击')},
+            {'v': str(_new_n), 'l': ('added 7d' if is_en else '本周新增')},
+        ],
+        'rank': _rank,
+        'rankHref': '/stars?lang=' + ('en' if is_en else 'zh'),
+        # 「数据概览」标题右侧的提交入口：纯文字，只有登录后台的超管才下发
+        'statsBtn': ({'id': 'dsubBtn', 'label': T['submitBtn']} if admin else None),
+        'hideDisc': True,           # 当前就在发现宝藏页，侧栏不再重复入口
+        'tipsHtml': _tips,
+        'pool': '/api/blind/pool?lang=' + ('en' if is_en else 'zh'),
+    }
+    sidebar_json = json.dumps(sidebar_cfg, ensure_ascii=False).replace('</', '<\\/')
+    # 编辑弹窗预填用的原始字段（只给有权限的超管下发）
+    items_json = '{}'
+    if admin:
+        items_json = json.dumps({x['id']: {
+            'id': x['id'], 'repo': x['repo'],
+            'nameZh': x.get('nameZh') or '', 'nameEn': x.get('nameEn') or '',
+            'desc': x.get('desc') or '', 'enDesc': x.get('enDesc') or '',
+        } for x in items}, ensure_ascii=False).replace('</', '<\\/')
+
+    favicon = ("<link rel=\"icon\" type=\"image/svg+xml\" href=\"data:image/svg+xml,"
+               "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'>"
+               "<defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'>"
+               "<stop offset='0' stop-color='%231e80ff'/><stop offset='1' stop-color='%2361b5ff'/>"
+               "</linearGradient></defs><rect x='2' y='2' width='60' height='60' rx='16' fill='url(%23g)'/>"
+               "<text x='32' y='46' text-anchor='middle' font-family='Arial,sans-serif' "
+               "font-size='42' font-weight='800' fill='%23fff'>H</text></svg>\">")
+
+    css = """
+:root{--bg:#f4f5f5;--surface:#fff;--border:#e5e6eb;--border-hover:#b9cbe6;--soft:#f0f1f2;--hover:#f7f8fa;--text:#252933;--muted:#5a606b;--faint:#6e7481;--primary:#1e80ff;--primary-soft:rgba(30,128,255,.10);--primary-line:rgba(30,128,255,.28);--primary-hover:rgba(30,128,255,.06);--gold:#c9922f;--r-xs:6px;--r-sm:8px;--r-md:12px;--r-lg:16px;--r-pill:999px;--shadow:0 1px 2px rgba(0,0,0,.03);--shadow-hover:0 8px 24px rgba(30,128,255,.10)}
+html.dark{--bg:#0f1115;--surface:#1a1d24;--border:#343844;--border-hover:#4a5a70;--soft:#262a34;--hover:#242832;--text:#f0f1f5;--muted:#b3b9c5;--faint:#9aa2b1;--primary:#5aa6ff;--primary-soft:rgba(90,166,255,.16);--primary-line:rgba(90,166,255,.40);--primary-hover:rgba(90,166,255,.10);--gold:#e0b45c;--shadow:none;--shadow-hover:0 8px 24px rgba(0,0,0,.35)}
+*{box-sizing:border-box}
+:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:1360px;margin:0 auto;padding:22px 26px 72px}
+/* 与首页 / 排行榜页同一套栅格：主内容 + 276px 右栏 */
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 276px;grid-template-areas:"main right";gap:22px;align-items:start}
+.layout>main{grid-area:main;min-width:0}
+.layout>.right{grid-area:right;min-width:0}
+@media(max-width:1180px){.layout{grid-template-columns:minmax(0,1fr);grid-template-areas:"main" "right"}}
+
+/* 提交 / 编辑弹窗 */
+.dmask{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;padding:20px;
+  background:rgba(16,22,32,.46);overflow:auto}
+.dmask[hidden]{display:none}
+.dmodal{width:100%;max-width:520px;box-sizing:border-box;padding:20px 22px 18px;background:var(--surface);
+  border-radius:var(--r-md);box-shadow:0 26px 68px rgba(0,0,0,.3);animation:dmIn .18s ease-out}
+@keyframes dmIn{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
+.dm-head{display:flex;align-items:center;gap:10px;min-width:0}
+.dm-head h2{flex:1;min-width:0}
+.dm-tools{flex:none;display:flex;align-items:center;gap:4px}
+.dm-tool{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;
+  border:1px solid var(--border);border-radius:var(--r-xs);background:var(--surface);
+  color:var(--muted);font:inherit;font-size:11.5px;font-weight:600;cursor:pointer;
+  transition:color .14s,border-color .14s,background-color .14s}
+.dm-tool:hover{color:var(--primary);border-color:var(--primary);background:var(--primary-soft)}
+.dm-tool:disabled{opacity:.6;cursor:default}
+.dmodal h2{margin:0;font-size:16px;font-weight:800;letter-spacing:.2px}
+.dmodal .dm-desc{margin:7px 0 0;color:var(--muted);font-size:12.5px;line-height:1.6}
+.dm-field{display:block;margin-top:13px}
+.dm-field>span{display:block;margin-bottom:5px;color:var(--muted);font-size:11.5px;font-weight:600}
+.dm-field>.dm-row{display:flex;align-items:center;gap:8px}
+.dm-row input{flex:1;min-width:0;width:auto}
+.dm-cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.dmodal input,.dmodal textarea{width:100%;box-sizing:border-box;padding:0 11px;border:1px solid var(--border);
+  border-radius:var(--r-sm);background:var(--bg);color:var(--text);font:inherit;font-size:13px;
+  transition:border-color .15s,box-shadow .15s,background .15s}
+.dmodal input{height:36px}
+.dmodal textarea{padding:8px 11px;line-height:1.55;resize:vertical;min-height:64px}
+.dmodal input::placeholder,.dmodal textarea::placeholder{color:var(--faint)}
+.dmodal input:focus,.dmodal textarea:focus{outline:none;border-color:var(--primary);
+  box-shadow:0 0 0 3px var(--primary-soft);background:var(--surface)}
+.dmsg{margin-top:10px;font-size:11.5px;color:var(--faint);line-height:1.5}
+.dmsg:empty{display:none}
+.dmsg.err{color:#e5484d}
+.dmsg.ok{color:#1a7f37}
+.dm-foot{display:flex;justify-content:flex-end;gap:9px;margin-top:16px}
+.dconfirm{max-width:404px}
+.dcf-name{margin:10px 0 0;padding:8px 10px;background:var(--bg);border:1px solid var(--border);
+  border-radius:var(--r-sm);color:var(--text);font-size:12.5px;font-weight:600;
+  word-break:break-all;line-height:1.5}
+.dm-btn{height:34px;padding:0 18px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);
+  color:var(--text);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;
+  transition:background-color .15s,border-color .15s,filter .15s,opacity .15s}
+.dm-btn:hover{background:var(--hover)}
+.dm-btn.ghost{flex:none;height:36px;padding:0 12px;color:var(--primary);border-color:var(--primary-line);
+  background:var(--primary-hover)}
+.dm-btn.ghost:hover{background:var(--primary-soft)}
+.dm-btn.danger{background:#e5484d;border-color:#e5484d;color:#fff}
+.dm-btn.danger:hover:not(:disabled){filter:brightness(1.06)}
+.dm-btn.pri{background:var(--primary);border-color:var(--primary);color:#fff}
+.dm-btn.pri:hover:not(:disabled){filter:brightness(1.06)}
+.dm-btn:disabled{opacity:.55;cursor:default}
+@media(max-width:560px){
+  .dmodal{padding:16px}
+  .dm-cols{grid-template-columns:1fr;gap:0}
+}
+
+/* ---- 宝藏卡片网格 ---- */
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.dgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(322px,1fr));gap:12px}
+.dcard{position:relative;display:flex;flex-direction:column;gap:9px;padding:14px 16px 12px;background:var(--surface);box-shadow:var(--shadow);text-decoration:none;color:inherit;transition:box-shadow .18s,transform .18s}
+.dcard:hover{box-shadow:var(--shadow-hover);transform:translateY(-2px)}
+/* 整卡可点：透明链接铺满卡片，页脚「官网」与管理按钮再抬到它上面 */
+.dcard-hit{position:absolute;inset:0;z-index:1;border-radius:inherit}
+.dcard-foot .dhome,.dacts{position:relative;z-index:2}
+.dcard-top{display:flex;align-items:center;gap:10px;min-width:0}
+.drk{flex:none;min-width:21px;height:21px;padding:0 5px;display:inline-flex;align-items:center;justify-content:center;background:var(--soft);color:var(--faint);font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
+.dcard.r1 .drk{background:rgba(201,146,47,.14);color:#b07d16}
+.dcard.r2 .drk{background:rgba(120,134,152,.16);color:#66748a}
+.dcard.r3 .drk{background:rgba(196,124,74,.16);color:#b1693a}
+html.dark .dcard.r1 .drk{color:#e6b95e}
+html.dark .dcard.r2 .drk{color:#a9b6c8}
+html.dark .dcard.r3 .drk{color:#d99a6b}
+.dico-wrap{position:relative;width:38px;height:38px;flex:none;display:flex;align-items:center;justify-content:center;border-radius:9px;background:var(--soft);overflow:hidden}
+.dph{font-size:16px;font-weight:700;color:var(--faint);text-transform:uppercase;line-height:1}
+.dico{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .2s}
+.dico.ok{opacity:1}
+.dnames{flex:1;min-width:0}
+.dname-line{display:flex;align-items:center;gap:7px;min-width:0}
+.drepo{font-size:14px;font-weight:700;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:color .14s}
+.dcard:hover .drepo{color:var(--primary)}
+.dnew{flex:none;font-size:9.5px;font-weight:700;line-height:1;padding:3px 5px;border-radius:4px;background:var(--primary);color:#fff;letter-spacing:.4px}
+.dsub-row{display:flex;align-items:center;gap:7px;margin-top:3px;font-size:11px;color:var(--faint);min-width:0}
+.dtag{flex:none;padding:1px 6px;background:var(--soft);color:var(--muted);border-radius:4px;font-size:10.5px;line-height:1.5}
+.dadd{color:var(--faint);white-space:nowrap;font-variant-numeric:tabular-nums}
+.drepo-path{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:150px}
+.ddesc{color:var(--muted);font-size:12.5px;line-height:1.6;min-height:40px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.dcard-foot{display:flex;align-items:center;gap:11px;margin-top:auto;padding-top:10px;border-top:1px solid var(--border);color:var(--faint);font-size:11.5px;min-width:0}
+.dst,.dfo,.dhome{display:inline-flex;align-items:center;gap:4px;color:var(--muted);font-variant-numeric:tabular-nums;text-decoration:none;transition:color .14s}
+.dst svg{width:12px;height:12px;color:var(--gold);opacity:.9}
+.dfo svg{width:12px;height:12px;opacity:.75}
+.dhome svg{width:12px;height:12px;opacity:.75}
+.dhome:hover{color:var(--primary)}
+.dhome:hover svg{opacity:1}
+/* 超管专属：卡片右上角编辑 / 删除（实底，避免压在标题上看不清；标题右侧预留位置不重叠） */
+.dacts{position:absolute;top:9px;right:10px;display:flex;align-items:center;gap:3px;padding:2px;
+  background:var(--surface);border:1px solid var(--border);border-radius:8px;
+  box-shadow:0 2px 10px rgba(16,22,32,.10);opacity:0;z-index:3;transition:opacity .14s}
+.dcard:hover .dacts,.dcard:focus-within .dacts{opacity:1}
+.dact{height:22px;padding:0 8px;border:0;border-radius:5px;background:transparent;
+  color:var(--muted);font:inherit;font-size:11px;font-weight:600;cursor:pointer;
+  transition:color .14s,background-color .14s}
+.dact:hover{color:var(--primary);background:var(--primary-soft)}
+.dact.del:hover{color:#e5484d;background:rgba(229,72,77,.10)}
+/* 页脚：左侧分享者，右侧 Star / Forks / 官网 */
+.dcard-foot .dby{position:relative;z-index:2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:60%}
+.dby a{color:var(--muted);font-weight:600;text-decoration:none;transition:color .14s}
+.dby a:hover{color:var(--primary);text-decoration:underline}
+.dfoot-r{margin-left:auto;display:inline-flex;align-items:center;gap:11px;flex:none}
+.dempty{grid-column:1/-1;padding:64px 20px;text-align:center;color:var(--muted);background:var(--surface);font-size:13px}
+.dnone{margin-top:12px;padding:44px 20px;text-align:center;color:var(--muted);background:var(--surface);font-size:13px}
+@media(max-width:640px){
+  .wrap{padding:12px 12px 56px}
+  .dcard{padding:13px 14px 11px}
+  .dgrid{gap:10px}
+  .dcard-foot{gap:9px}
+  .drepo-path{max-width:96px}
+  .dacts{opacity:1}
+}
+"""
+
+    js = """
+(function(){
+  var d=document.documentElement;
+  try{if(localStorage.getItem('hg-theme')==='dark')d.classList.add('dark')}catch(e){}
+  var tb=document.getElementById('themeBtn');
+  function icon(dark){if(window.HGTheme)HGTheme.icon(dark)}
+  icon(d.classList.contains('dark'));
+  if(tb)tb.onclick=function(){
+    var dark=d.classList.toggle('dark');icon(dark);
+    try{localStorage.setItem('hg-theme',dark?'dark':'light')}catch(e){}
+  };
+
+  var form=document.getElementById('subForm'),
+      inp=document.getElementById('fUrl'),
+      btn=document.getElementById('subBtn'),
+      autoBtn=document.getElementById('fAuto'),
+      fZh=document.getElementById('fNameZh'),
+      fEn=document.getElementById('fNameEn'),
+      dZh=document.getElementById('fDescZh'),
+      dEn=document.getElementById('fDescEn'),
+      msg=document.getElementById('subMsg'),
+      list=document.getElementById('dlist'),
+      q=document.getElementById('q'),
+      dm=document.getElementById('dnone'),
+      MSG={ok:__OK__,inList:__IN_LIST__,bad:__BAD__,nf:__NF__,full:__FULL__,many:__MANY__,net:__NET__,
+           noMatch:__NO_MATCH__,fetching:__FETCHING__,fetched:__FETCHED__,deleted:__DELETED__,
+           saved:__SAVED__,needLogin:__NEED_LOGIN__,confirmDel:__CONFIRM_DEL__,
+           saveTxt:__SAVE__,savingTxt:__SAVING__,autoTxt:__AUTO__,
+           importBad:__IMP_BAD__,importBusy:__IMP_BUSY__,exportEmpty:__EXP_EMPTY__,
+           deleteTxt:__DELETE__,cancelTxt:__CANCEL__,deletingTxt:__DELETING__};
+
+  function say(text,cls){ if(!msg)return; msg.textContent=text||''; msg.className='dmsg'+(cls?' '+cls:''); }
+
+  /* 提交 / 编辑弹窗：入口在右栏「数据概览」标题右侧（超管可见），事件委托避免侧栏异步渲染时丢绑定 */
+  var mask=document.getElementById('subMask'),
+      cancelBtn=document.getElementById('subCancel'),
+      editingId='',
+      ITEMS=__ITEMS__;
+  function fillForm(it){
+    if(inp)inp.value=it&&it.repo?'https://github.com/'+it.repo:'';
+    if(fZh)fZh.value=(it&&(it.nameZh||it.name))||'';
+    if(fEn)fEn.value=(it&&it.nameEn)||'';
+    if(dZh)dZh.value=(it&&it.desc)||'';
+    if(dEn)dEn.value=(it&&it.enDesc)||'';
+  }
+  function openSub(it){
+    if(!mask)return;
+    editingId=(it&&it.id)||'';
+    var h=document.getElementById('dmTitle');
+    if(h)h.textContent=editingId?__MODAL_EDIT__:__MODAL_NEW__;
+    fillForm(it);
+    say('');
+    if(inp)inp.readOnly=!!editingId;   /* 编辑时不允许改仓库地址，避免 id 漂移 */
+    mask.hidden=false;
+    document.documentElement.style.overflow='hidden';
+    setTimeout(function(){ if(!editingId&&inp)inp.focus(); },30);
+  }
+  function closeSub(){
+    if(!mask||mask.hidden)return;
+    mask.hidden=true;
+    document.documentElement.style.overflow='';
+    say('');
+  }
+  /* 删除确认弹窗：替代浏览器 confirm/alert，错误直接显示在弹窗里 */
+  function askDelete(repo,id){
+    var m=document.createElement('div');
+    m.className='dmask';
+    m.innerHTML='<div class="dmodal dconfirm" role="dialog" aria-modal="true">'
+      +'<h2 class="dcf-title"></h2>'
+      +'<p class="dm-desc dcf-desc"></p>'
+      +'<p class="dcf-name"></p>'
+      +'<div class="dmsg" id="dcfMsg"></div>'
+      +'<div class="dm-foot"><button class="dm-btn" type="button" data-r="0"></button>'
+      +'<button class="dm-btn danger" type="button" data-r="1"></button></div></div>';
+    m.querySelector('.dcf-title').textContent=MSG.deleteTxt;
+    m.querySelector('.dcf-desc').textContent=MSG.confirmDel;
+    m.querySelector('.dcf-name').textContent=repo||'';
+    var yes=m.querySelector('[data-r="1"]'), no=m.querySelector('[data-r="0"]'), box=m.querySelector('#dcfMsg');
+    yes.textContent=MSG.deleteTxt;
+    no.textContent=MSG.cancelTxt;
+    document.body.appendChild(m);
+    document.documentElement.style.overflow='hidden';
+    function close(){
+      m.remove();
+      document.documentElement.style.overflow='';
+      document.removeEventListener('keydown',onKey);
+    }
+    function onKey(e){ if(e.key==='Escape')close(); }
+    document.addEventListener('keydown',onKey);
+    m.addEventListener('click',function(e){ if(e.target===m)close() });
+    no.addEventListener('click',close);
+    yes.addEventListener('click',function(){
+      yes.disabled=true; yes.textContent=MSG.deletingTxt;
+      box.className='dmsg'; box.textContent='';
+      fetch('/api/discover/delete',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({id:id})})
+        .then(function(r){return r.json().catch(function(){return {ok:false,msg:MSG.net}})})
+        .then(function(j){
+          if(j&&j.ok){ close(); location.reload(); return; }
+          yes.disabled=false; yes.textContent=MSG.deleteTxt;
+          box.className='dmsg err'; box.textContent=(j&&j.msg)||MSG.net;
+        })
+        .catch(function(){
+          yes.disabled=false; yes.textContent=MSG.deleteTxt;
+          box.className='dmsg err'; box.textContent=MSG.net;
+        });
+    });
+    setTimeout(function(){ no.focus(); },30);
+  }
+  document.addEventListener('click',function(e){
+    var t=e.target.closest?e.target.closest('.stats-btn,#dsubBtn,.dact'):null;
+    if(!t)return;
+    if(t.classList.contains('dact')){
+      var id=t.getAttribute('data-id'),act=t.getAttribute('data-act');
+      if(act==='del'){
+        askDelete((ITEMS[id]&&ITEMS[id].repo)||id,id);
+        return;
+      }
+      /* 编辑：字段直接从服务端注入的 __ITEMS__ 取，保证和存储一致 */
+      openSub(ITEMS[id] || {id:id});
+      return;
+    }
+    e.preventDefault();
+    openSub(null);
+  });
+  if(cancelBtn)cancelBtn.addEventListener('click',closeSub);
+  if(mask)mask.addEventListener('click',function(e){ if(e.target===mask)closeSub() });
+  document.addEventListener('keydown',function(e){ if(e.key==='Escape')closeSub() });
+
+  /* 导出 / 导入：导出下载全站 JSON；导入只新增榜单里没有的项目，已存在的跳过 */
+  var expBtn=document.getElementById('dmExport'),
+      impBtn=document.getElementById('dmImport'),
+      impFile=document.getElementById('dmFile');
+  if(expBtn)expBtn.addEventListener('click',function(){
+    if(!list||!list.children.length){say(MSG.exportEmpty,'err');return}
+    window.location.href=__EXPORT_URL__;
+  });
+  if(impBtn&&impFile){
+    impBtn.addEventListener('click',function(){ impFile.value=''; impFile.click(); });
+    impFile.addEventListener('change',function(){
+      var f=impFile.files&&impFile.files[0];
+      if(!f)return;
+      var fr=new FileReader();
+      fr.onload=function(){
+        var data=null;
+        try{data=JSON.parse(String(fr.result||''))}catch(err){say(MSG.importBad,'err');return}
+        var arr=data&&data.items?data.items:(Array.isArray(data)?data:null);
+        if(!Array.isArray(arr)){say(MSG.importBad,'err');return}
+        var old=impBtn.textContent;
+        impBtn.disabled=true;impBtn.textContent=MSG.importBusy;
+        say('');
+        fetch('/api/discover/import',{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({items:arr})})
+          .then(function(r){return r.json().catch(function(){return {ok:false,msg:MSG.net}})})
+          .then(function(j){
+            impBtn.disabled=false;impBtn.textContent=old;
+            if(!j||!j.ok){say((j&&j.msg)||MSG.net,'err');return}
+            say(j.msg||'',j.added?'ok':'');
+            if(j.added)setTimeout(function(){location.reload()},900);
+          })
+          .catch(function(){
+            impBtn.disabled=false;impBtn.textContent=old;
+            say(MSG.net,'err');
+          });
+      };
+      fr.readAsText(f);
+    });
+  }
+
+  /* 自动抓取：按链接拉取 Star/Forks/官网/简介，填进表单（已有内容不覆盖，除非为空） */
+  if(autoBtn)autoBtn.addEventListener('click',function(){
+    var v=(inp&&inp.value||'').trim();
+    if(!v){say(MSG.bad,'err');return}
+    autoBtn.disabled=true;autoBtn.dataset.t=autoBtn.textContent;autoBtn.textContent=MSG.fetching;
+    say('');
+    fetch('/api/discover/fetch',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({url:v})})
+      .then(function(r){return r.json().catch(function(){return {ok:false,msg:MSG.net}})})
+      .then(function(j){
+        autoBtn.disabled=false;autoBtn.textContent=autoBtn.dataset.t||MSG.autoTxt;
+        if(!j||!j.ok){say((j&&j.msg)||MSG.net,'err');return}
+        var m=j.meta||{};
+        /* 只补英文描述（GitHub 没有“显示名”），中英文名称留给人工填 */
+        if(dEn&&!dEn.value)dEn.value=m.desc||'';
+        say(MSG.fetched+'  ★ '+(m.stars||0)+' · ⑂ '+(m.forks||0)+(m.home?' · '+m.home:''),'ok');
+      })
+      .catch(function(){
+        autoBtn.disabled=false;autoBtn.textContent=autoBtn.dataset.t||MSG.autoTxt;
+        say(MSG.net,'err');
+      });
+  });
+
+  if(form)form.addEventListener('submit',function(e){
+    e.preventDefault();
+    var v=(inp&&inp.value||'').trim();
+    if(!v){say(MSG.bad,'err');inp&&inp.focus();return}
+    if(btn){btn.disabled=true;btn.dataset.t=btn.textContent;btn.textContent=MSG.savingTxt||'…'}
+    say('');
+    var payload={url:v,
+      nameZh:(fZh&&fZh.value||'').trim(),
+      nameEn:(fEn&&fEn.value||'').trim(),
+      desc:(dZh&&dZh.value||'').trim(),
+      enDesc:(dEn&&dEn.value||'').trim()};
+    if(editingId)payload.id=editingId;
+    fetch(editingId?'/api/discover/update':'/api/discover/submit',
+      {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
+      .then(function(r){return r.json().catch(function(){return {ok:false,msg:MSG.net}})})
+      .then(function(j){
+        if(j&&j.ok){
+          say(j.msg||MSG.saved,'ok');
+          if(btn)btn.textContent=btn.dataset.t||'';
+          setTimeout(function(){location.reload()},700);
+          return;
+        }
+        say((j&&j.msg)||MSG.net,'err');
+        if(btn){btn.disabled=false;btn.textContent=btn.dataset.t||MSG.saveTxt}
+      })
+      .catch(function(){
+        say(MSG.net,'err');
+        if(btn){btn.disabled=false;btn.textContent=btn.dataset.t||MSG.saveTxt}
+      });
+  });
+
+  /* 点击计数：先记一次再放行跳转；点「官网」或管理按钮不算点进项目 */
+  if(list)list.addEventListener('click',function(e){
+    if(e.target.closest&&e.target.closest('.dhome,.dacts'))return;
+    var a=e.target.closest?e.target.closest('.dcard'):null;
+    if(!a||!a.dataset.id)return;
+    var id=a.dataset.id,body=JSON.stringify({id:id});
+    try{
+      if(navigator.sendBeacon){
+        navigator.sendBeacon('/api/discover/click',new Blob([body],{type:'application/json'}));
+      }else{
+        fetch('/api/discover/click',{method:'POST',headers:{'Content-Type':'application/json'},body:body,keepalive:true});
+      }
+    }catch(err){}
+  });
+
+  /* 顶栏搜索：只过滤本地已渲染的卡片，不重新请求（默认顺序＝服务端按点击量倒序） */
+  function filter(){
+    if(!list)return;
+    var kw=((q&&q.value)||'').trim().toLowerCase(),hit=0;
+    [].forEach.call(list.querySelectorAll('.dcard'),function(c){
+      var ok=!kw||(c.dataset.q||'').toLowerCase().indexOf(kw)>=0;
+      c.style.display=ok?'':'none';
+      if(ok)hit++;
+    });
+    if(dm)dm.hidden=hit>0||!kw;
+    var em=document.getElementById('dempty');
+    if(em)em.style.display=kw?(hit?'none':''):'';
+  }
+  if(q)q.addEventListener('input',filter);
+  var cq=document.getElementById('clearQ');
+  if(cq)cq.addEventListener('click',function(){q.value='';filter();q.focus()});
+
+  /* 顶栏随滚动隐藏 / 显示：下滚约 3 个卡片高度收起、回滚约 2 个卡片高度露出，
+     隐藏时吸顶条一并贴到 top:0（阈值与排行榜页完全一致） */
+  var rootEl=document.documentElement,ref=null,hidHd=false,userScrollUntil=0;
+  function markUserScroll(){userScrollUntil=performance.now()+450}
+  ['wheel','touchmove','pointerdown'].forEach(function(ev){window.addEventListener(ev,markUserScroll,{passive:true})});
+  window.addEventListener('keydown',function(e){if(['ArrowDown','ArrowUp','PageDown','PageUp',' ','Home','End'].indexOf(e.key)>=0)markUserScroll()});
+  window.addEventListener('scroll',function(){
+    var y=window.pageYOffset;
+    if(ref===null){ref=y;return}
+    if(y>8&&performance.now()>userScrollUntil){ref=y;return}
+    var dy=y-ref,want=hidHd;
+    if(y<=8){want=false}
+    else if(!hidHd){
+      if(dy>=540)want=true;
+      else if(dy<0)ref=y;
+    }else if(dy>0){ref=y}
+    else if(-dy>=360){want=false}
+    if(want!==hidHd){hidHd=want;ref=y;rootEl.classList.toggle('hd',hidHd)}
+  },{passive:true});
+})();
+"""
+
+    def _js_str(s):
+        return json.dumps(s, ensure_ascii=False).replace('</', '<\\/')
+
+    js = (js.replace('__OK__', _js_str(T['okMsg']))
+            .replace('__IN_LIST__', _js_str(T['inList']))
+            .replace('__BAD__', _js_str(T['badUrl']))
+            .replace('__NF__', _js_str(T['notFound']))
+            .replace('__FULL__', _js_str(T['full']))
+            .replace('__MANY__', _js_str(T['tooMany']))
+            .replace('__NET__', _js_str(T['netErr']))
+            .replace('__NO_MATCH__', _js_str(T['noMatch']))
+            .replace('__TOTAL__', _js_str(T['ranked']))
+            .replace('__FETCHING__', _js_str(T['fetching']))
+            .replace('__FETCHED__', _js_str(T['fetched']))
+            .replace('__DELETED__', _js_str(T['deleted']))
+            .replace('__SAVED__', _js_str(T['saved']))
+            .replace('__NEED_LOGIN__', _js_str(T['needLogin']))
+            .replace('__CONFIRM_DEL__', _js_str(T['confirmDel']))
+            .replace('__SAVE__', _js_str(T['save']))
+            .replace('__SAVING__', _js_str(T['saving']))
+            .replace('__AUTO__', _js_str(T['autoFetch']))
+            .replace('__MODAL_EDIT__', _js_str(T['modalEdit']))
+            .replace('__MODAL_NEW__', _js_str(T['submitBtn']))
+            .replace('__IMP_BAD__', _js_str(T['importBad']))
+            .replace('__IMP_BUSY__', _js_str(T['importBusy']))
+            .replace('__EXP_EMPTY__', _js_str(T['exportEmpty']))
+            .replace('__DELETE__', _js_str(T['delete']))
+            .replace('__CANCEL__', _js_str(T['cancel']))
+            .replace('__DELETING__', _js_str(T['deleting']))
+            .replace('__EXPORT_URL__', _js_str('/api/discover/export?lang=' + ('en' if is_en else 'zh')))
+            .replace('__ITEMS__', items_json))
+
+    total_txt = T['ranked'].replace('{n}', '{:,}'.format(len(items)))
+    lang_link = '/discover?lang=' + ('zh' if is_en else 'en')
+    other = 'zh' if is_en else 'en'
+
+    return ('<!DOCTYPE html><html lang="' + ('en' if is_en else 'zh-CN') + '"><head><meta charset="UTF-8">'
+            '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            + PREFS_BOOT_JS + favicon +
+            '<title>' + T['title'] + ' · HelloGitHub</title>'
+            '<style>' + css + '</style>'
+            '<link rel="stylesheet" href="/assets/header.css?v=20261202e">'
+            '<script src="/assets/header.js?v=20261202e"></script>'
+            '<link rel="stylesheet" href="/assets/fav-widget.css?v=20261201a">'
+            '<script src="/assets/fav-widget.js?v=20261201a"></script>'
+            # 右侧信息栏 + 工具弹层：与首页、排行榜页同一份组件
+            '<link rel="stylesheet" href="/assets/sidebar.css?v=20261202l">'
+            '<script src="/assets/sidebar.js?v=20261202n"></script>'
+            '</head><body>'
+            '<header class="topbar hd-mode"><div class="topbar-inner">'
+            '<a class="logo" href="/"><span class="logo-mark">H</span>'
+            '<span class="logo-text"><h1>HelloGitHub</h1><span>' + T['logoSub'] + '</span></span></a>'
+            '<div class="topsearch" role="search">'
+            '<svg viewBox="0 0 16 16" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="6.8" cy="6.8" r="4.6"/><path d="M10.2 10.2L14 14"/></svg>'
+            '<input id="q" type="text" placeholder="' + T['search'] + '" data-ph-short="' + T['searchShort'] + '" aria-label="' + T['search'] + '" autocomplete="off">'
+            '<button class="clear-btn" id="clearQ" title="' + T['clear'] + '" aria-label="' + T['clear'] + '">'
+            '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>'
+            '<span class="kbd">/</span></div>'
+            '<div class="topactions">'
+            '<a class="btn-ghost" href="https://github.com/xy-galaxy/HelloGitHubTheme" target="_blank" rel="noopener">'
+            '<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>'
+            '<span>GitHub</span></a>'
+            + fav_wrap_html(T['fav'], T['favSearch']) +
+            '<button class="tbtn icon-only" id="themeBtn" title="' + T['theme'] + '" aria-label="' + T['theme'] + '">'
+            '<svg id="themeIcon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M13.5 10.2A6 6 0 0 1 5.8 2.5a6 6 0 1 0 7.7 7.7z"/></svg></button>'
+            '<a class="tbtn lang-btn" href="' + lang_link + '" onclick="try{localStorage.setItem(\'hg-lang\',\'' + other + '\');document.cookie=\'hg-lang=' + other + '; Path=/; Max-Age=31536000; SameSite=Lax\'}catch(e){}" title="' + T['lang'] + '">' + T['langShort'] + '</a>'
+            '</div></div></header>'
+            '<div class="wrap"><div class="layout">'
+            # 右栏先于主内容：解析到这里就渲染，避免 F5 时先空白再弹出
+            + '<aside class="right" id="rightCol"></aside>'
+            + '<script>(function(){var c=' + sidebar_json + ';'
+            'c.base=function(){return document.documentElement.classList.contains(\'hd\')?0:62};'
+            'function go(){if(window.HGSidebar)HGSidebar.mount(document.getElementById(\'rightCol\'),c);}'
+            'if(window.HGSidebar)go();else document.addEventListener(\'DOMContentLoaded\',go);})();</script>'
+            +             '<main>'
+            # 标题只留给读屏与 SEO（顶部那行已按要求去掉，视觉上不再占位）
+            '<h1 class="sr-only">' + T['h1'] + '</h1>'
+            '<div class="dgrid" id="dlist">' + body + '</div>'
+            '<div class="dnone" id="dnone" hidden>' + T['noMatch'] + '</div>'
+            '</main>'
+            '</div></div>'
+            # 提交 / 编辑弹窗（入口在右栏「数据概览」标题右侧，仅超管可见）
+            '<div class="dmask" id="subMask" hidden>'
+            '<div class="dmodal" role="dialog" aria-modal="true" aria-labelledby="dmTitle">'
+            '<div class="dm-head"><h2 id="dmTitle">' + T['modalTitle'] + '</h2>'
+            '<div class="dm-tools">'
+            '<button class="dm-tool" id="dmExport" type="button">'
+            '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v8"/><path d="M5 5l3-3 3 3"/><path d="M2.5 10.5v2a1.5 1.5 0 0 0 1.5 1.5h8a1.5 1.5 0 0 0 1.5-1.5v-2"/></svg>'
+            + T['export'] + '</button>'
+            '<button class="dm-tool" id="dmImport" type="button">'
+            '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 10V2"/><path d="M5 7l3 3 3-3"/><path d="M2.5 10.5v2a1.5 1.5 0 0 0 1.5 1.5h8a1.5 1.5 0 0 0 1.5-1.5v-2"/></svg>'
+            + T['import'] + '</button>'
+            '<input id="dmFile" type="file" accept="application/json,.json" hidden>'
+            '</div></div>'
+            '<form id="subForm" autocomplete="off">'
+            '<label class="dm-field"><span>' + T['fLink'] + '</span>'
+            '<span class="dm-row"><input id="fUrl" type="text" inputmode="url" spellcheck="false"'
+            ' placeholder="' + T['ph'] + '">'
+            '<button class="dm-btn ghost" id="fAuto" type="button">' + T['autoFetch'] + '</button></span></label>'
+            '<div class="dm-cols">'
+            '<label class="dm-field"><span>' + T['fNameZh'] + '</span>'
+            '<input id="fNameZh" type="text" placeholder="' + T['fNameZh'] + '"></label>'
+            '<label class="dm-field"><span>' + T['fNameEn'] + '</span>'
+            '<input id="fNameEn" type="text" placeholder="' + T['fNameEn'] + '"></label>'
+            '</div>'
+            '<label class="dm-field"><span>' + T['fDescZh'] + '</span>'
+            '<textarea id="fDescZh" rows="3" placeholder="' + T['fDescZh'] + '"></textarea></label>'
+            '<label class="dm-field"><span>' + T['fDescEn'] + '</span>'
+            '<textarea id="fDescEn" rows="3" placeholder="' + T['fDescEn'] + '"></textarea></label>'
+            '<div class="dmsg" id="subMsg"></div>'
+            '<div class="dm-foot">'
+            '<button class="dm-btn" id="subCancel" type="button">' + T['cancel'] + '</button>'
+            '<button class="dm-btn pri" id="subBtn" type="submit">' + T['save'] + '</button>'
+            '</div>'
+            '</form>'
+            '</div>'
+            '</div>'
+            '<script>' + js + '</script>'
+            '</body></html>')
 
 
 def build_stars_page(lang='zh', tab='all'):
@@ -2752,14 +4068,14 @@ html.dark .card-fav.on{color:var(--gold);border-color:var(--gold)}
             '<title>' + T['title'] + ' · HelloGitHub</title>'
             '<style>' + css + '</style>'
             # 顶部栏：三页共用同一份样式与结构
-            '<link rel="stylesheet" href="/assets/header.css?v=20261202c">'
-            '<script src="/assets/header.js?v=20261202c"></script>'
+            '<link rel="stylesheet" href="/assets/header.css?v=20261202e">'
+            '<script src="/assets/header.js?v=20261202e"></script>'
             # 顶栏收藏按钮：三页共用的同一个组件
             '<link rel="stylesheet" href="/assets/fav-widget.css?v=20261201a">'
             '<script src="/assets/fav-widget.js?v=20261201a"></script>'
             # 右侧信息栏 + 工具弹层：与首页同一份组件
-            '<link rel="stylesheet" href="/assets/sidebar.css?v=20261201e">'
-            '<script src="/assets/sidebar.js?v=20261201f"></script>'
+            '<link rel="stylesheet" href="/assets/sidebar.css?v=20261202l">'
+            '<script src="/assets/sidebar.js?v=20261202n"></script>'
             '</head><body>'
             '<header class="topbar hd-mode"><div class="topbar-inner">'
             '<a class="logo" href="/"><span class="logo-mark">H</span>'
@@ -2854,6 +4170,52 @@ html.dark .card-fav.on{color:var(--gold);border-color:var(--gold)}
             '<script src="/data/sites.js" onerror="window.HG_SITES=window.HG_SITES||{}"></script>'
             '<script>' + js + '</script>'
             + '</body></html>')
+
+
+def _home_page_en(html):
+    """英文首页：把 <head> 里的中文标题/摘要换掉。
+
+    首页是静态文件，正文由 JS 按语言重绘，但 title/description/og 这些
+    「不执行 JS 也能看到」的标签仍写死中文。走 /?lang=en 或 Cookie=en 时
+    在服务端直接换掉，分享出去的链接（微信/Twitter/搜索收录）才不会中英混着。
+    逐条精确替换：任何一条在模板里找不到就跳过，不影响页面本身。
+    """
+    pairs = [
+        ('<html lang="zh-CN">', '<html lang="en">'),
+        ('<title>HelloGitHub · 开源项目清单 | 月刊开源项目检索</title>',
+         '<title>HelloGitHub · Open Source Index | Monthly open-source projects</title>'),
+        ('content="HelloGitHub 开源项目清单：按月浏览官方月刊收录的开源项目，支持关键词搜索、分类筛选、期数跳转与中英文切换，数据实时同步自 GitHub 官方仓库。"',
+         'content="HelloGitHub open-source index: browse projects from the official monthly issues, '
+         'with search, category filters, issue jump and zh/en switching. Data syncs live from GitHub."'),
+        ('<meta property="og:locale" content="zh_CN">', '<meta property="og:locale" content="en_US">'),
+        ('<meta property="og:locale:alternate" content="en_US">',
+         '<meta property="og:locale:alternate" content="zh_CN">'),
+        ('<meta property="og:site_name" content="HelloGitHub 开源项目清单">',
+         '<meta property="og:site_name" content="HelloGitHub Open Source Index">'),
+        ('content="HelloGitHub,开源项目,GitHub,开源项目清单,开源项目推荐,开源月刊,Python,JavaScript,Go,人工智能,开发者工具"',
+         'content="HelloGitHub,open source,GitHub,open source projects,open source monthly,'
+         'Python,JavaScript,Go,AI,developer tools"'),
+        ('<meta property="og:title" content="HelloGitHub · 开源项目清单 | 月刊开源项目检索">',
+         '<meta property="og:title" content="HelloGitHub · Open Source Index">'),
+        ('<meta property="og:description" content="按月浏览 HelloGitHub 官方月刊收录的开源项目，支持搜索、分类筛选、期数跳转与中英文切换。">',
+         '<meta property="og:description" content="Browse projects from the official HelloGitHub monthly '
+         'issues, with search, category filters and issue jump.">'),
+        ('<meta name="twitter:title" content="HelloGitHub · 开源项目清单">',
+         '<meta name="twitter:title" content="HelloGitHub · Open Source Index">'),
+        ('<meta name="twitter:description" content="按月浏览 HelloGitHub 官方月刊收录的开源项目，支持搜索、分类筛选、期数跳转与中英文切换。">',
+         '<meta name="twitter:description" content="Browse projects from the official HelloGitHub monthly '
+         'issues, with search, category filters and issue jump.">'),
+        # 结构化数据里的站点名/描述
+        ('"name":"HelloGitHub 开源项目清单","alternateName":"HelloGitHub Open Source Index"',
+         '"name":"HelloGitHub Open Source Index","alternateName":"HelloGitHub 开源项目清单"'),
+        ('"description":"按月浏览 HelloGitHub 官方月刊收录的开源项目，支持关键词搜索、分类筛选、期数跳转与中英文切换，数据实时同步自 GitHub 官方仓库。"',
+         '"description":"Browse projects from the official HelloGitHub monthly issues, with keyword search, '
+         'category filters, issue jump and zh/en switching. Data syncs live from GitHub."'),
+    ]
+    for old, new in pairs:
+        if old in html:
+            html = html.replace(old, new, 1)
+    return html
 
 
 def build_md_page(issue, lang, base, raw):
@@ -3151,8 +4513,8 @@ html.hd .side{top:22px;--side-top:22px}
             '<title>' + html.escape(title) + '</title>'
             '<style>' + css + '</style>'
             # 顶部栏：三页共用同一份样式与结构
-            '<link rel="stylesheet" href="/assets/header.css?v=20261202c">'
-            '<script src="/assets/header.js?v=20261202c"></script>'
+            '<link rel="stylesheet" href="/assets/header.css?v=20261202e">'
+            '<script src="/assets/header.js?v=20261202e"></script>'
             # 顶栏收藏按钮：三页共用的同一个组件
             '<link rel="stylesheet" href="/assets/fav-widget.css?v=20261201a">'
             '<script src="/assets/fav-widget.js?v=20261201a"></script>'
@@ -3276,6 +4638,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         lang = self._pref_lang(parse_qs(u.query))
         is_en = (lang == 'en')
+        if is_en:
+            html = _home_page_en(html)
         payload = {
             'lang': lang,
             'rank': _side_rank(_read_trending(), is_en),
@@ -3448,6 +4812,26 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, json.dumps(payload2, ensure_ascii=False),
                        'application/json; charset=utf-8',
                        {'Cache-Control': 'public, max-age=600'})
+        elif path == '/api/discover/export':
+            """导出全站宝藏数据（仅超管）：GET /api/discover/export?lang=zh|en，直接下载 JSON。"""
+            lang_e = 'en' if (parse_qs(u.query).get('lang') or [''])[0] == 'en' else 'zh'
+            T_e = _discover_ui(lang_e)
+            if not is_admin(self):
+                self._send(403, json.dumps({'ok': False, 'msg': T_e['needLogin']}, ensure_ascii=False),
+                           'application/json; charset=utf-8')
+                return
+            items_e = _discover_load()
+            payload_e = json.dumps({'exported': time.strftime('%Y-%m-%dT%H:%M:%S'),
+                                    'count': len(items_e), 'items': items_e},
+                                   ensure_ascii=False, indent=1)
+            fname = 'discover-%s.json' % time.strftime('%Y%m%d-%H%M')
+            self._send(200, payload_e, 'application/json; charset=utf-8',
+                       {'Content-Disposition': 'attachment; filename="%s"' % fname,
+                        'Cache-Control': 'no-store'})
+        elif path == '/discover':
+            """公开页（无需登录）：/discover?lang=zh|en —— 社区提交的 GitHub 项目，按点击量排序。"""
+            lang = self._pref_lang(parse_qs(u.query))
+            self._send(200, build_discover_page(lang, admin=is_admin(self)), 'text/html; charset=utf-8')
         elif path == '/stars':
             """公开的排行榜页（无需登录）：/stars?lang=zh|en&tab=all|daily|weekly|monthly。"""
             q = parse_qs(u.query)
@@ -3503,7 +4887,9 @@ class Handler(BaseHTTPRequestHandler):
             st['sites'] = dict(_sites_state)
             st['trending'] = dict(_trending_state)
             st['icons'] = dict(_icons_state)
-            st['insights'] = content_insights()
+            ins = content_insights()
+            cov = _icon_coverage()   # 图标覆盖率按期汇总，独立缓存（分钟级）
+            st['insights'] = dict(ins, iconCovered=cov['icons'], iconTotal=cov['images'])
             # 从 stats.log 末尾解析抓取进度，让界面显示真实进度而非只显示"运行中"
             try:
                 if os.path.exists(STATS_LOG):
@@ -3650,10 +5036,10 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self._send(404, 'Not Found', 'text/plain; charset=utf-8')
 
-    def _json_body(self):
+    def _json_body(self, max_n=64 * 1024):
         try:
             n = int(self.headers.get('Content-Length') or 0)
-            if n <= 0 or n > 64 * 1024:
+            if n <= 0 or n > max_n:
                 return {}
             return json.loads(self.rfile.read(n).decode('utf-8'))
         except Exception:
@@ -3662,7 +5048,211 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         u = urlparse(self.path)
         path = u.path
-        body = self._json_body()
+        # 批量导入可能一次几百 KB，单独放宽上限
+        body = self._json_body(8 * 1024 * 1024 if path == '/api/discover/import' else 64 * 1024)
+        if path in ('/api/discover/submit', '/api/discover/update', '/api/discover/delete',
+                    '/api/discover/fetch', '/api/discover/import'):
+            """宝藏后台接口：全部要求超管登录（/admin/login 下发的会话 Cookie）。
+            submit 新增、update 改字段/重抓、delete 删除、fetch 只抓取用于表单预填。"""
+            lang = 'en' if str(body.get('lang') or '') == 'en' else 'zh'
+            T = _discover_ui(lang)
+            if not is_admin(self):
+                self._send(403, json.dumps({'ok': False, 'msg': T['needLogin']}, ensure_ascii=False),
+                           'application/json; charset=utf-8')
+                return
+
+            def _j(code, payload):
+                self._send(code, json.dumps(payload, ensure_ascii=False),
+                           'application/json; charset=utf-8')
+
+            if path == '/api/discover/delete':
+                did = str(body.get('id') or '').strip()
+                with _discover_lock:
+                    items = _discover_load()
+                    keep = [x for x in items if x.get('id') != did]
+                    if len(keep) == len(items):
+                        _j(404, {'ok': False, 'msg': T['notFound']})
+                        return
+                    _discover_save(keep)
+                _j(200, {'ok': True, 'msg': T['deleted']})
+                return
+
+            if path == '/api/discover/import':
+                """批量导入（仅超管）：body={items:[…]}，只新增榜单里还没有的项目，已有的跳过。"""
+                raw_l = body.get('items')
+                if isinstance(raw_l, dict):
+                    raw_l = raw_l.get('items')
+                if not isinstance(raw_l, list):
+                    _j(400, {'ok': False, 'msg': T['importBad']})
+                    return
+                n_add = n_skip = n_bad = 0
+                with _discover_lock:
+                    items_l = _discover_load()
+                    have = set(x['repo'].lower() for x in items_l)
+                    for it in raw_l[:3000]:
+                        if not isinstance(it, dict):
+                            n_bad += 1
+                            continue
+                        one = _discover_parse(it.get('repo') or it.get('url'))
+                        if not one:
+                            n_bad += 1
+                            continue
+                        k_l = ('%s/%s' % one).lower()
+                        if k_l in have or len(items_l) >= _DISCOVER_MAX:
+                            n_skip += 1
+                            continue
+                        row_l = {'id': k_l, 'repo': '%s/%s' % one,
+                                 'url': 'https://github.com/%s/%s' % one,
+                                 'clicks': 0, 'added': time.strftime('%Y-%m-%dT%H:%M:%S')}
+                        try:
+                            row_l['clicks'] = max(0, int(it.get('clicks') or 0))
+                        except Exception:
+                            pass
+                        added_l = str(it.get('added') or '').strip()[:19]
+                        if len(added_l) >= 10:
+                            row_l['added'] = added_l
+                        for f in ('nameZh', 'nameEn', 'desc', 'enDesc', 'lang', 'home',
+                                  'name', 'avatar', 'icon'):
+                            v_l = str(it.get(f) or '').strip()
+                            if v_l:
+                                row_l[f] = v_l[:600 if f in ('desc', 'enDesc') else 300]
+                        for f in ('stars', 'forks'):
+                            try:
+                                row_l[f] = max(0, int(it.get(f) or 0))
+                            except Exception:
+                                pass
+                        items_l.append(row_l)
+                        have.add(k_l)
+                        n_add += 1
+                    if n_add:
+                        _discover_save(items_l)
+                msg_l = (T['importDone'].format(a=n_add, s=n_skip) if n_add
+                         else T['importNone'].format(s=n_skip))
+                _j(200, {'ok': True, 'added': n_add, 'skipped': n_skip, 'bad': n_bad, 'msg': msg_l})
+                return
+
+            parsed = _discover_parse(body.get('url'))
+            if path == '/api/discover/fetch':
+                if not parsed:
+                    _j(400, {'ok': False, 'msg': T['badUrl']})
+                    return
+                meta, st = _discover_fetch_meta(*parsed)
+                if not meta:
+                    _j(404 if st == 'notfound' else 502,
+                       {'ok': False, 'msg': T['notFound'] if st == 'notfound' else T['netErr']})
+                    return
+                _j(200, {'ok': True, 'meta': meta})
+                return
+
+            if path == '/api/discover/update':
+                did = str(body.get('id') or '').strip()
+                with _discover_lock:
+                    items = _discover_load()
+                    cur = next((x for x in items if x.get('id') == did), None)
+                    if cur is None:
+                        # 允许用 repo 兜底定位，方便手改 JSON 后的老数据
+                        cur = next((x for x in items if x['repo'].lower() == did.lower()), None)
+                if cur is None:
+                    _j(404, {'ok': False, 'msg': T['notFound']})
+                    return
+                owner, _, repo = cur['repo'].partition('/')
+                new_repo = None
+                if parsed and ('%s/%s' % parsed).lower() != cur['repo'].lower():
+                    new_repo = parsed
+                    owner, repo = parsed
+                # 只有「换了仓库」才需要重新抓取元信息；只改名称/简介时直接落盘，
+                # 避免一次保存等上几十秒（GitHub 拉不到时更明显）。
+                meta, st = None, 'ok'
+                if new_repo:
+                    meta, st = _discover_fetch_meta(owner, repo)
+                    if not meta and st == 'notfound':
+                        _j(404, {'ok': False, 'msg': T['notFound']})
+                        return
+                with _discover_lock:
+                    items = _discover_load()
+                    for x in items:
+                        if x.get('id') != cur.get('id'):
+                            continue
+                        if new_repo:
+                            x['repo'] = '%s/%s' % (owner, repo)
+                            x['id'] = x['repo'].lower()
+                            x['url'] = 'https://github.com/' + x['repo']
+                        if meta:
+                            _discover_apply_meta(x, meta)
+                        for f in ('nameZh', 'nameEn', 'desc', 'enDesc'):
+                            if f in body:
+                                v = str(body.get(f) or '').strip()
+                                if v:
+                                    x[f] = v[:300]
+                                else:
+                                    x.pop(f, None)
+                        break
+                    _discover_save(items)
+                if meta and meta.get('icon'):
+                    try:
+                        get_or_build_icon(meta['icon'])
+                    except Exception:
+                        pass
+                _j(200, {'ok': True, 'msg': T['saved']})
+                return
+
+            # ---- submit ----
+            if not parsed:
+                _j(400, {'ok': False, 'msg': T['badUrl']})
+                return
+            owner, repo = parsed
+            key = ('%s/%s' % (owner, repo)).lower()
+            with _discover_lock:
+                items = _discover_load()
+                if len(items) >= _DISCOVER_MAX:
+                    _j(400, {'ok': False, 'msg': T['full']})
+                    return
+                if any(x['repo'].lower() == key for x in items):
+                    _j(200, {'ok': False, 'msg': T['inList']})
+                    return
+            meta, st = _discover_fetch_meta(owner, repo)
+            if not meta:
+                _j(404 if st == 'notfound' else 502,
+                   {'ok': False, 'msg': T['notFound'] if st == 'notfound' else T['netErr']})
+                return
+            item = _discover_item_from_meta(owner, repo, meta)
+            item['id'] = key
+            item['clicks'] = 0
+            item['added'] = time.strftime('%Y-%m-%dT%H:%M:%S')
+            for f in ('nameZh', 'nameEn', 'desc', 'enDesc'):
+                v = str(body.get(f) or '').strip()
+                if v:
+                    item[f] = v[:300]
+            with _discover_lock:
+                items = _discover_load()
+                if any(x['repo'].lower() == key for x in items):
+                    _j(200, {'ok': False, 'msg': T['inList']})
+                    return
+                items.append(item)
+                _discover_save(items)
+            if item.get('icon'):
+                try:
+                    get_or_build_icon(item['icon'])
+                except Exception:
+                    pass
+            _j(200, {'ok': True, 'id': item['id'], 'msg': T['okMsg']})
+            return
+        if path == '/api/discover/click':
+            did = str(body.get('id') or '').strip()[:120]
+            ok = False
+            if did:
+                ip = self.client_address[0]
+                with _discover_lock:
+                    items = _discover_load()
+                    for x in items:
+                        if x['id'] == did or x['repo'].lower() == did.lower():
+                            if _discover_click_ok(ip, x['id']):
+                                x['clicks'] = int(x.get('clicks') or 0) + 1
+                                _discover_save(items)
+                                ok = True
+                            break
+            self._send(200, json.dumps({'ok': ok}), 'application/json; charset=utf-8')
+            return
         if path == '/admin/login':
             if body.get('token') == ADMIN_TOKEN:
                 extra = {'Set-Cookie': '%s=%s; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800'
@@ -3672,11 +5262,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(401, json.dumps({'ok': False, 'msg': '令牌错误'}),
                            'application/json; charset=utf-8')
         elif path == '/admin/logout':
+            """退出登录：把会话从内存表里删掉（会话是真失效，不只是前端假装），并清掉 Cookie。"""
             for part in (self.headers.get('Cookie') or '').split(';'):
                 k, _, v = part.strip().partition('=')
-                if k == ADMIN_COOKIE:
-                    ADMIN_SESSIONS.discard(v)
-            extra = {'Set-Cookie': '%s=; Path=/; Max-Age=0' % ADMIN_COOKIE}
+                if k == ADMIN_COOKIE and v:
+                    ADMIN_SESSIONS.pop(v, None)
+            extra = {'Set-Cookie': '%s=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax' % ADMIN_COOKIE}
             self._send(200, json.dumps({'ok': True}), 'application/json; charset=utf-8', extra)
         elif path == '/admin/api/config':
             if not is_admin(self):

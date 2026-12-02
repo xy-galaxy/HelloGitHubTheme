@@ -23,6 +23,7 @@ The official magazine is Markdown, published per issue — digging through back 
 | --- | --- | --- |
 | Home | `/` | Browse every project as cards; search, category and issue filters; favorites, mystery box, category map |
 | Leaderboard | `/stars` | Local repos ranked by Star / Forks; GitHub-wide daily / weekly / monthly trending |
+| Hidden Gems | `/discover` | Curated GitHub repos ranked by clicks; cards show the repo owner on the left and stars / forks / homepage on the right; admins can add, edit, delete and export / bulk-import |
 | Issue detail | `/md?issue=128` | Full text of one issue with a sticky table of contents; download the raw Markdown |
 | Admin | `/admin` | Overview, per-issue cache management, visual cron editor, live logs |
 
@@ -30,9 +31,11 @@ The official magazine is Markdown, published per issue — digging through back 
 
 - **One search box**: matches project name, description, links and repo name, in both languages
 - **Favorites**: one shared list across home, leaderboard and issue pages, stored in the browser and browsable by category and issue
+- **Hidden Gems**: a board that only accepts GitHub repo links, ranked by clicks; stars / forks / homepage and the first README image (used as icon) can be auto-filled; the board can be exported as JSON and bulk-imported (existing repos are skipped); deleting asks for confirmation in a dialog, with dedupe and click throttling; only admins can add, edit or delete
 - **Mystery box**: draws a random project, optionally obscure-only (Star < 1000), with an opening animation
 - **Category map**: a nebula-style bubble chart of project count and total stars per category — click to filter
 - **Trending boards**: GitHub's own daily / weekly / monthly lists with stars gained in that window
+- **Admin entry**: click the logo in the top-left corner 5 times on any page to open /admin (a single click still goes home)
 - **Light / dark theme and zh / en switch**: preferences remembered, no flash and no scroll jump on reload
 
 ## Quick start

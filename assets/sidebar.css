@@ -14,6 +14,14 @@
 .right h3,.right p,.right ul,.right ol,.right li,.right dl,.right dd{margin:0;padding:0}
 /* 右侧卡片：正文随页面正常滚动，标题滚到顶部后浮成一条固定的行 */
 .rcard{background:var(--surface);padding:12px 16px;box-shadow:var(--shadow)}
+/* 卡片标题右侧的操作按钮（发现宝藏页「提交项目」）：绝对定位，不参与标题行高度，
+   避免影响吸顶条的 band 计算 */
+#ovCard{position:relative}
+/* 纯文字操作入口（发现宝藏「提交项目」），与「全部榜单」同一档：12px 弱化灰，悬停变主题色 */
+.stats-btn{position:absolute;top:12px;right:16px;padding:0;border:0;background:none;color:var(--faint);
+  font:inherit;font-size:12px;font-weight:400;line-height:1;cursor:pointer;white-space:nowrap;
+  transition:color .12s}
+.stats-btn:hover{color:var(--primary)}
 /* 吸顶条：未吸顶时不可见、跟着卡片标题一起走（位置字号完全一致），
    标题到顶原位落定，所以看不出“跳出来”的动作 */
 .rbar{position:fixed;left:0;top:0;z-index:35;display:none;align-items:flex-start;padding:12px 16px 0;background:var(--surface);visibility:hidden;pointer-events:none;will-change:transform}
@@ -58,6 +66,9 @@
 .rcard h3 .rank-head:hover{color:var(--primary)}
 .rcard h3 .rank-arrow{margin-left:auto;color:var(--faint);transition:color .15s ease}
 .rcard h3 .rank-head:hover .rank-arrow{color:var(--primary)}
+/* 排行榜标题右侧：文字「全部榜单」替代箭头，与卡片其他尾部弱化文字同规格 */
+.rcard h3 .rank-more-txt,.rbar h3 .rank-more-txt{margin-left:auto;font-size:12px;font-weight:400;color:var(--faint);line-height:1;transition:color .12s}
+.rcard h3 .rank-head:hover .rank-more-txt,.rbar h3 .rank-head:hover .rank-more-txt{color:var(--primary)}
 .rank{display:flex;flex-direction:column;gap:11px}
 .rank a{display:block;text-decoration:none;color:var(--muted);font-size:12.5px}
 .rank a:hover .nm,.rank a:hover .st{color:var(--primary)}
@@ -76,7 +87,7 @@ html.dark .rank a:nth-child(3) .no{color:#ffbc66}
 .rank .st svg{width:10px;height:10px;color:var(--gold);opacity:.85}
 .rank .rbf{height:5px;background:var(--soft);border-radius:3px;overflow:hidden}
 .rank .rbf i{display:block;height:100%;background:linear-gradient(90deg,var(--primary),#61b5ff);border-radius:3px;transition:width .3s}
-/* 榜单超过 8 条：高度锁在 8 行（JS 量出来的 max-height），内部滚动但隐藏滚动条 */
+/* 榜单超过 6 条：高度锁在 6 行（JS 量出来的 max-height），内部滚动但隐藏滚动条 */
 .rank.scroll{overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
   scrollbar-width:none;-ms-overflow-style:none}
 .rank.scroll::-webkit-scrollbar{width:0;height:0;display:none}
@@ -112,6 +123,19 @@ html.dark .rank a:nth-child(3) .no{color:#ffbc66}
 .blind-draw svg{width:12px;height:12px;flex:none;opacity:.75;transition:opacity .12s}
 .blind-head:hover .blind-draw{color:var(--primary)}
 .blind-head:hover .blind-draw svg{opacity:1}
+/* 发现宝藏入口：整行可点，右侧「去看看」（新窗口打开 /discover）。
+   与上方盲盒卡贴合成一块连续卡面（间距 0，见 #discCard），但仍是独立卡片，
+   滚动时保留自己的吸顶标题条 */
+.disc-entry{padding:16px;box-shadow:var(--shadow)}
+.disc-entry h3{margin-bottom:0}
+/* 桌面端：抵消 .right 的 15px 栏间距并留 1px 细缝，两卡卡面近乎连成一块；
+   窄屏右栏变成瀑布列（间距 14px），保持原样不加负边距 */
+@media(min-width:1181px){#discCard{margin-top:-14px}}
+.disc-head{display:flex;align-items:center;gap:8px;width:100%;color:inherit;text-decoration:none}
+.disc-head>svg{width:18px;height:18px;flex:none}
+.disc-name{font-size:13.5px;font-weight:700;transition:color .12s}
+.disc-go{margin-left:auto;display:inline-flex;align-items:center;color:var(--faint);font-size:12px;font-weight:400;line-height:1;transition:color .12s}
+.disc-head:hover .disc-name,.disc-head:hover .disc-go{color:var(--primary)}
 /* 星云导航 / QQ 交流群：小方块标签，图标左对齐与卡片标题一致 */
 .link-pills{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .link-pills .lpill{display:flex;align-items:center;gap:8px;height:45px;padding:0 12px 0 16px;border-radius:0;background:var(--surface);box-shadow:var(--shadow);color:var(--text);font-size:12.5px;font-weight:600;text-decoration:none;white-space:nowrap;min-width:0;transition:color .14s,box-shadow .14s}

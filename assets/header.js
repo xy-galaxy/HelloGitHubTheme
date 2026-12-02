@@ -24,6 +24,41 @@
 
   window.HGTheme = { icon: icon, sync: sync };
 
+  /* ---- 后台入口：连点 logo 5 次进入 /admin ----
+     普通单击仍回首页，只是延后 400ms 执行；相邻点击间隔在 400ms 内会继续累加，
+     点满 5 次立刻跳 /admin。带修饰键或非左键点击保持浏览器默认行为（新标签打开首页）。 */
+  (function () {
+    var COUNT = 5, GAP = 400, hits = 0, last = 0, timer = 0;
+    function bind() {
+      var logo = document.querySelector('.logo');
+      if (!logo || logo.dataset.hgTap === '1') return;
+      logo.dataset.hgTap = '1';
+      logo.addEventListener('click', function (e) {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        e.preventDefault();
+        var now = Date.now();
+        hits = (now - last > GAP) ? 1 : hits + 1;
+        last = now;
+        clearTimeout(timer);
+        if (hits >= COUNT) {
+          hits = 0;
+          window.location.href = '/admin';
+          return;
+        }
+        /* 没点满就按普通 logo 处理：回首页（延迟到确认不会再来一次点击）。
+           首页 logo 是 href="#"（本来就不做跳转），这里保持不跳，避免刷新丢失筛选状态。 */
+        var href = logo.getAttribute('href') || '/';
+        if (href === '#' || href === '') return;
+        timer = setTimeout(function () {
+          hits = 0;
+          window.location.href = href;
+        }, GAP);
+      });
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);
+    else bind();
+  })();
+
   /* 窄屏占位文案：390px 下搜索框可用宽度只剩约 100px，长占位会被截成「搜索项目名、简」。
      带 data-ph-short 的输入框在窄屏自动换成短文案；首页有自己的 i18n 逻辑，不加该属性即可。 */
   (function () {

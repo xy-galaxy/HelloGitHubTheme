@@ -29,6 +29,8 @@
     gift: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 5.6C7.9 5.6 5.6 4.9 5.6 3.3c0-.85.72-1.5 1.6-1.5 1.8 0 2.8 2.2 2.8 3.8z" fill="none" stroke="#2f6ff0" stroke-width="1.5" stroke-linejoin="round"/><path d="M10 5.6c2.1 0 4.4-.7 4.4-2.3 0-.85-.72-1.5-1.6-1.5-1.8 0-2.8 2.2-2.8 3.8z" fill="none" stroke="#2f6ff0" stroke-width="1.5" stroke-linejoin="round"/><rect x="2.9" y="8.9" width="14.2" height="8.7" rx="1.8" fill="#3b7cf6"/><rect x="1.7" y="5.6" width="16.6" height="3.4" rx="1.3" fill="#8ab8ff"/><rect x="8.7" y="5.6" width="2.6" height="12" fill="#eef5ff" opacity=".95"/></svg>',
     giftPath: '<path d="M10 5.6C7.9 5.6 5.6 4.9 5.6 3.3c0-.85.72-1.5 1.6-1.5 1.8 0 2.8 2.2 2.8 3.8z" fill="none" stroke="#2f6ff0" stroke-width="1.5" stroke-linejoin="round"/><path d="M10 5.6c2.1 0 4.4-.7 4.4-2.3 0-.85-.72-1.5-1.6-1.5-1.8 0-2.8 2.2-2.8 3.8z" fill="none" stroke="#2f6ff0" stroke-width="1.5" stroke-linejoin="round"/><rect x="2.9" y="8.9" width="14.2" height="8.7" rx="1.8" fill="#3b7cf6"/><rect x="1.7" y="5.6" width="16.6" height="3.4" rx="1.3" fill="#8ab8ff"/><rect x="8.7" y="5.6" width="2.6" height="12" fill="#eef5ff" opacity=".95"/>',
     spark: '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 1.6l1.5 3.9 3.9 1.5-3.9 1.5L8 12.4 6.5 8.5 2.6 7l3.9-1.5z"/></svg>',
+    gem: '<svg class="tico" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.2 3.4h11.6l2.4 3.8-8.2 9.4L1.8 7.2z" fill="#bcd8ff"/><path d="M10 16.6L1.8 7.2h5.1z" fill="#4d97ff"/><path d="M10 16.6l8.2-9.4h-5.1z" fill="#1e6fe0"/><path d="M6.9 7.2L10 16.6l3.1-9.4z" fill="#7fb4ff"/><path d="M4.2 3.4L6.9 7.2h6.2l2.7-3.8z" fill="#dbeaff"/></svg>',
+    gemPath: '<path d="M4.2 3.4h11.6l2.4 3.8-8.2 9.4L1.8 7.2z" fill="#bcd8ff"/><path d="M10 16.6L1.8 7.2h5.1z" fill="#4d97ff"/><path d="M10 16.6l8.2-9.4h-5.1z" fill="#1e6fe0"/><path d="M6.9 7.2L10 16.6l3.1-9.4z" fill="#7fb4ff"/><path d="M4.2 3.4L6.9 7.2h6.2l2.7-3.8z" fill="#dbeaff"/>',
     star: '<svg viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.3l2 4.1 4.5.7-3.2 3.2.8 4.5L8 11.6 3.9 13.8l.8-4.5L1.5 6.1 6 5.4z"/></svg>',
     arrow: '<svg class="rank-arrow" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"/></svg>',
     nav: '<svg viewBox="0 0 20 20" aria-hidden="true"><defs><linearGradient id="hgNavStar" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7fb4ff"/><stop offset="1" stop-color="#2f6ff0"/></linearGradient></defs><circle cx="10" cy="10" r="8.4" fill="none" stroke="#b9d4ff" stroke-width="1.2"/><path d="M10 3.4l1.55 4.05 4.05 1.55-4.05 1.55L10 14.6 8.45 10.55 4.4 9l4.05-1.55z" fill="url(#hgNavStar)"/></svg>',
@@ -41,24 +43,26 @@
   var DICT = {
     zh: {
       overview: '数据概览', rank: '排行榜', blind: '开源盲盒', draw: '抽一个', tips: '小贴士',
+      discover: '发现宝藏', discoverGo: '去看看',
       galaxy: '星云导航', qq: 'QQ 交流群', viewAll: '查看全部榜单', allBoards: '全部榜单',
       blindHint: '从 {n} 个项目里随机抽一个，连续抽不重复',
       lowStar: '只抽低星宝藏（<1000）', lowStarCheck: '只抽低星宝藏',
       again: '换一个', blindFound: '抽到了', favAdd: '收藏', favRemove: '已收藏',
-      statsUnit: '个项目'
+      statsUnit: '个项目', close: '关闭'
     },
     en: {
       overview: 'Overview', rank: 'Leaderboard', blind: 'Blind box', draw: 'Draw', tips: 'Tips',
+      discover: 'Hidden gems', discoverGo: 'Explore',
       galaxy: 'Navigator', qq: 'QQ Group', viewAll: 'View all boards', allBoards: 'All boards',
       blindHint: 'Draw one at random from {n} projects, no repeats',
       lowStar: 'Hidden gems only (<1000 stars)', lowStarCheck: 'Low-star only',
       again: 'Another', blindFound: 'You got', favAdd: 'Save', favRemove: 'Saved',
-      statsUnit: 'projects'
+      statsUnit: 'projects', close: 'Close'
     }
   };
 
   var host = null, cfg = null, cards = [], bars = [], pillsBar = null, moreLinks = null;
-  var RANK_VISIBLE = 8;      /* 右栏榜单固定可视 8 条，超出内部滚动 */
+  var RANK_VISIBLE = 6;      /* 右栏榜单固定可视 6 条，超出内部滚动 */
   var resizeBound = false;
   var L = DICT.zh;
 
@@ -75,11 +79,20 @@
   }
 
   /* ---------------- 结构 ---------------- */
+  function discoverHref() {
+    if (cfg && cfg.discoverHref) return cfg.discoverHref;
+    return '/discover?lang=' + ((cfg && cfg.lang === 'en') ? 'en' : 'zh');
+  }
+
   function markup() {
     var n = (cfg.stats || []).length;
     return ''
       + '<div class="rcard" id="ovCard">'
       + '<h3>' + ICO.ov + '<span>' + esc(t('overview')) + '</span></h3>'
+      + (cfg.statsBtn
+        ? '<button class="stats-btn" type="button" id="' + esc(cfg.statsBtn.id || '') + '">'
+          + esc(cfg.statsBtn.label || '') + '</button>'
+        : '')
       + '<div class="stats' + (n === 4 ? ' n4' : '') + '">' + statsHTML() + '</div>'
       + '</div>'
       + '<div class="rcard" id="rankCard">'
@@ -87,7 +100,8 @@
         ? '<h3>' + ICO.rank + '<span>' + esc(t('rank')) + '</span></h3>'
         : '<h3><a class="rank-head" id="rankMore" href="' + esc(cfg.rankHref || '/stars') + '"'
           + ' title="' + esc(t('viewAll')) + '" aria-label="' + esc(t('viewAll')) + '">'
-          + ICO.rank + '<span>' + esc(t('rank')) + '</span>' + ICO.arrow + '</a></h3>')
+          + ICO.rank + '<span>' + esc(t('rank')) + '</span>'
+          + '<span class="rank-more-txt">' + esc(t('allBoards')) + '</span></a></h3>')
       + '<div class="rank" id="rank"></div>'
       + '</div>'
       + '<div class="rcard blind-entry" id="linkCard">'
@@ -96,6 +110,15 @@
       + '<button class="blind-draw" id="blindDraw" type="button">' + ICO.spark + '<span>' + esc(t('draw')) + '</span></button>'
       + '</h3>'
       + '</div>'
+      /* 发现宝藏页自己不再挂「发现宝藏」入口（cfg.hideDisc） */
+      + (cfg.hideDisc ? '' :
+        '<div class="rcard disc-entry" id="discCard">'
+        + '<h3><a class="disc-head" id="discLink" href="' + esc(discoverHref()) + '"'
+        + ' title="' + esc(t('discover')) + '">'
+        + ICO.gem + '<span class="disc-name">' + esc(t('discover')) + '</span>'
+        + '<span class="disc-go"><span class="disc-go-txt">' + esc(t('discoverGo')) + '</span></span>'
+        + '</a></h3>'
+        + '</div>')
       + '<div class="rcard" id="tipCard">'
       + '<h3>' + ICO.tip + '<span>' + esc(t('tips')) + '</span></h3>'
       + '<div class="tips"><div class="tip-data" id="tipData">' + (cfg.tipsHtml || '') + '</div></div>'
@@ -114,17 +137,19 @@
     }).join('');
   }
 
+  var _rankHTML = null;
   function renderRank() {
     var el = $('rank'); if (!el) return;
     var arr = cfg.rank || [];
-    if (!arr.length) { el.innerHTML = ''; el.style.maxHeight = ''; el.classList.remove('scroll'); return; }
+    if (!arr.length) { el.innerHTML = ''; el.style.maxHeight = ''; el.classList.remove('scroll'); _rankHTML = ''; return; }
     var max = 0;
     for (var i = 0; i < arr.length; i++) max = Math.max(max, +arr[i].stars || 0);
     var html = arr.map(function (x, i) {
       var pct = max > 0 ? Math.max(4, Math.round((+x.stars || 0) / max * 100)) : 0;
       return '<a href="' + esc(x.href) + '" target="_blank" rel="noopener" title="' + esc(x.title || x.label) + '">'
         + '<div class="top"><span class="nm"><span class="no">' + (i + 1) + '</span>' + esc(x.label) + '</span>'
-        + '<span class="st">' + ICO.star + esc(x.starsText) + '</span></div>'
+        /* rankIcon:false → 只显示数值（如点击量），不套 Star 图标 */
+        + '<span class="st">' + (cfg.rankIcon === false ? '' : ICO.star) + esc(x.starsText) + '</span></div>'
         + '<div class="rbf"><i style="width:' + pct + '%"></i></div></a>';
     }).join('');
     /* 超过 8 条时：卡片高度仍锁 8 行，列表内部滚动（无滚动条），
@@ -134,6 +159,9 @@
         + ' title="' + esc(t('viewAll')) + '" aria-label="' + esc(t('viewAll')) + '">'
         + esc(t('allBoards')) + ICO.arrow + '</a>';
     }
+    /* 内容没变就不重写 DOM：切语言/重复 setData 时进度条不会重绘（重绘会闪一下） */
+    if (html === _rankHTML) return;
+    _rankHTML = html;
     el.innerHTML = html;
     clampRank(el);
   }
@@ -146,8 +174,8 @@
     var items = el.querySelectorAll('a:not(.rank-all)');
     if (items.length <= RANK_VISIBLE) return;
     var r0 = items[0].getBoundingClientRect();
-    var r8 = items[RANK_VISIBLE - 1].getBoundingClientRect();
-    var h = Math.round(r8.bottom - r0.top);
+    var rLast = items[RANK_VISIBLE - 1].getBoundingClientRect();
+    var h = Math.round(rLast.bottom - r0.top);
     if (h > 0) { el.style.maxHeight = h + 'px'; el.classList.add('scroll'); }
   }
 
@@ -174,6 +202,15 @@
     if (dr) dr.textContent = t('draw');
     var blindHead = $('toolBlind');
     if (blindHead) blindHead.title = t('blind');
+    var discName = host.querySelector('.disc-name');
+    if (discName) discName.textContent = t('discover');
+    var discGo = host.querySelector('.disc-go-txt');
+    if (discGo) discGo.textContent = t('discoverGo');
+    var discLink = $('discLink');
+    if (discLink) {
+      discLink.href = discoverHref();
+      discLink.title = t('discover');
+    }
     renderRank();
     buildBars();
     updateStack();
@@ -304,7 +341,7 @@
       mask = d.createElement('div');
       mask.className = 'tool-mask'; mask.id = 'toolMask'; mask.hidden = true;
       mask.innerHTML = '<div class="tool-modal" role="dialog" aria-modal="true" aria-labelledby="toolTitle">'
-        + '<button class="tool-close" id="toolClose" title="Close" aria-label="Close"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>'
+        + '<button class="tool-close" id="toolClose" title="' + esc(t('close')) + '" aria-label="' + esc(t('close')) + '"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>'
         + '<div class="tool-head"><h2 id="toolTitle"></h2><span id="toolSub"></span></div>'
         + '<div class="tool-body" id="toolBody"></div></div>';
       d.body.appendChild(mask);
@@ -500,13 +537,22 @@
   }
 
   /* ---------------- 对外接口 ---------------- */
+  /* 重绘整块骨架：换语言时标题/入口/小贴士全部重来。
+     只换 render() 里的数据区是不够的——卡片标题、盲盒/宝藏入口、
+     导航与 QQ 胶囊都写死在 markup() 里，必须整块重画。 */
+  function paint() {
+    if (!host) return;
+    host.innerHTML = markup();
+    _rankHTML = null;      /* DOM 已重建，缓存失效，否则 renderRank 会以为内容没变而跳过渲染 */
+    bind();
+    render();
+  }
+
   function mount(el, conf) {
     if (!el) return null;
     host = el; cfg = conf || {};
     L = DICT[cfg.lang === 'en' ? 'en' : 'zh'];
-    el.innerHTML = markup();
-    bind();
-    render();
+    paint();
     if (typeof cfg.pool === 'string') loadPool();   /* 预热候选池，点开即可抽 */
     if (!resizeBound) {
       resizeBound = true;
@@ -521,8 +567,12 @@
 
   function setData(conf) {
     if (!cfg) return;
+    var was = cfg.lang === 'en' ? 'en' : 'zh';
     for (var k in conf) if (Object.prototype.hasOwnProperty.call(conf, k)) cfg[k] = conf[k];
-    if (conf.lang) L = DICT[conf.lang === 'en' ? 'en' : 'zh'];
+    var now = cfg.lang === 'en' ? 'en' : 'zh';
+    L = DICT[now];
+    /* 语言变了：整块重绘（否则标题停在旧语言，只有数据区跟着变） */
+    if (now !== was) { paint(); return; }
     render();
   }
 
