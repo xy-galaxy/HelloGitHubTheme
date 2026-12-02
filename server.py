@@ -46,6 +46,7 @@ STATS_LOG = os.path.join(DATA, 'stats.log')
 SITES_LOG = os.path.join(DATA, 'sites.log')
 TRENDING_JSON = os.path.join(DATA, 'trending.json')
 TRENDING_LOG = os.path.join(DATA, 'trending.log')
+ICONS_LOG = os.path.join(DATA, 'icons.log')
 TRENDING_SCRIPT = os.path.join(ROOT, 'scripts', 'fetch_trending.py')
 ADMIN_CFG_FILE = os.path.join(DATA, 'admin_config.json')
 ICONS_DIR = os.path.join(DATA, 'icons')
@@ -678,6 +679,9 @@ def run_sync(force=False, args=None):
     with _lock:
         if _state['running']:
             return False, '同步正在进行中'
+        # 图标补抓也会重写 manifest/offline.js，不能与 md 同步同时跑
+        if _icons_state['running']:
+            return False, '图标补抓进行中，稍后再同步'
         _state['running'] = True
     cmd = [PY, FETCH_SCRIPT]
     if args:
@@ -766,6 +770,30 @@ def run_trending(args=None):
     return True, 'Trending 抓取已启动'
 
 
+# ===== 图标补抓（fetch_offline.py --icons-only --icons-missing；只补图标不全的期）=====
+_icons_lock = threading.Lock()
+_icons_state = {'running': False, 'lastResult': '', 'lastRun': 0, 'scope': ''}
+
+
+def run_icons(args=None):
+    """检查各期图标缓存，只补抓不全的期（都齐全则秒退）。返回 (是否启动, 说明)。
+
+    与 md 同步共用 fetch_offline.py（都会重写 manifest.json / offline.js），
+    因此两者互斥：任一在跑时另一个直接跳过，避免并发写坏缓存。"""
+    with _icons_lock:
+        if _icons_state['running']:
+            return False, '图标补抓正在进行中'
+        with _lock:
+            if _state['running']:
+                return False, '数据同步正在进行中，稍后再补抓'
+        _icons_state['running'] = True
+    cmd = [PY, FETCH_SCRIPT, '--icons-only', '--icon-issues', '0', '--icons-missing'] + (args or [])
+    _icons_state['scope'] = 'missing'
+    _set_focus('icons', '', '补抓图标')
+    _start_process('icons', cmd, ICONS_LOG, _icons_state, _icons_lock, '图标补抓')
+    return True, '图标补抓已启动'
+
+
 def run_issue_all(spec):
     with _lock:
         if _state['running']:
@@ -822,9 +850,11 @@ DEFAULT_ADMIN_CFG = {
     'statsEnabled': True, 'statsCron': '0 3,12 * * *',  # 每天 03:00 与 12:00
     'sitesEnabled': True, 'sitesCron': '0 */2 * * *',   # 每 2 小时一次：补齐还没抓官网的项目（已抓过的跳过）
     'trendingEnabled': True, 'trendingCron': '0 * * * *',  # 每小时一次：抓 GitHub Trending 日/周/月榜
+    'iconsEnabled': True, 'iconsCron': '0 4,22 * * *',     # 每天 04:00 与 22:00：补齐图标不全的期（齐全则跳过）
 }
 _sched_state = {'mdLastMin': '', 'statsLastMin': '', 'sitesLastMin': '', 'trendingLastMin': '',
-                'nextMd': 0, 'nextStats': 0, 'nextSites': 0, 'nextTrending': 0}
+                'iconsLastMin': '',
+                'nextMd': 0, 'nextStats': 0, 'nextSites': 0, 'nextTrending': 0, 'nextIcons': 0}
 
 
 def cron_match(expr, tm):
@@ -934,7 +964,7 @@ def load_admin_cfg():
         cfg.pop('mdHour', None)
         cfg.pop('statsHour', None)
         # 表达式不合法（字段数 / 取值范围）时回退默认值，避免调度器拿到脏数据
-        for k in ('mdCron', 'statsCron', 'sitesCron', 'trendingCron'):
+        for k in ('mdCron', 'statsCron', 'sitesCron', 'trendingCron', 'iconsCron'):
             if not cron_syntax_ok(cfg.get(k)):
                 cfg[k] = DEFAULT_ADMIN_CFG[k]
     except FileNotFoundError:
@@ -974,6 +1004,7 @@ def scheduler_loop():
                 ('statsCron', 'statsEnabled', 'nextStats', 'statsLastMin', run_stats, {}),
                 ('sitesCron', 'sitesEnabled', 'nextSites', 'sitesLastMin', run_sites, {}),
                 ('trendingCron', 'trendingEnabled', 'nextTrending', 'trendingLastMin', run_trending, {}),
+                ('iconsCron', 'iconsEnabled', 'nextIcons', 'iconsLastMin', run_icons, {}),
             ):
                 if not cfg.get(en_key):
                     _sched_state[nxt_key] = 0
@@ -2721,8 +2752,8 @@ html.dark .card-fav.on{color:var(--gold);border-color:var(--gold)}
             '<title>' + T['title'] + ' · HelloGitHub</title>'
             '<style>' + css + '</style>'
             # 顶部栏：三页共用同一份样式与结构
-            '<link rel="stylesheet" href="/assets/header.css?v=20261201c">'
-            '<script src="/assets/header.js?v=20261201c"></script>'
+            '<link rel="stylesheet" href="/assets/header.css?v=20261202c">'
+            '<script src="/assets/header.js?v=20261202c"></script>'
             # 顶栏收藏按钮：三页共用的同一个组件
             '<link rel="stylesheet" href="/assets/fav-widget.css?v=20261201a">'
             '<script src="/assets/fav-widget.js?v=20261201a"></script>'
@@ -3120,8 +3151,8 @@ html.hd .side{top:22px;--side-top:22px}
             '<title>' + html.escape(title) + '</title>'
             '<style>' + css + '</style>'
             # 顶部栏：三页共用同一份样式与结构
-            '<link rel="stylesheet" href="/assets/header.css?v=20261201c">'
-            '<script src="/assets/header.js?v=20261201c"></script>'
+            '<link rel="stylesheet" href="/assets/header.css?v=20261202c">'
+            '<script src="/assets/header.js?v=20261202c"></script>'
             # 顶栏收藏按钮：三页共用的同一个组件
             '<link rel="stylesheet" href="/assets/fav-widget.css?v=20261201a">'
             '<script src="/assets/fav-widget.js?v=20261201a"></script>'
@@ -3471,6 +3502,7 @@ class Handler(BaseHTTPRequestHandler):
             st['stats'] = dict(_stats_state)
             st['sites'] = dict(_sites_state)
             st['trending'] = dict(_trending_state)
+            st['icons'] = dict(_icons_state)
             st['insights'] = content_insights()
             # 从 stats.log 末尾解析抓取进度，让界面显示真实进度而非只显示"运行中"
             try:
@@ -3491,7 +3523,8 @@ class Handler(BaseHTTPRequestHandler):
             # 当前任务焦点（供数据管理表格显示对应期的同步进度）
             with _procs_guard:
                 focus = dict(_task_focus)
-            if st['running'] or st['stats']['running'] or st.get('sites', {}).get('running'):
+            if st['running'] or st['stats']['running'] or st.get('sites', {}).get('running') \
+                    or st.get('icons', {}).get('running'):
                 # 图标进度：从 sync.log 尾部解析 "图标 N/M"
                 try:
                     if os.path.exists(SYNC_LOG):
@@ -3507,6 +3540,22 @@ class Handler(BaseHTTPRequestHandler):
                             focus['done'], focus['total'] = int(m.group(1)), int(m.group(2))
                 except Exception:
                     pass
+                # 图标补抓进度：icons.log 尾部解析 "图标 N/M"
+                if str(focus.get('phase', '')) == '补抓图标':
+                    try:
+                        if os.path.exists(ICONS_LOG):
+                            with open(ICONS_LOG, 'rb') as f:
+                                f.seek(max(0, os.path.getsize(ICONS_LOG) - 8192))
+                                tail = f.read().decode('utf-8', errors='replace')
+                            m = None
+                            for line in reversed(tail.splitlines()):
+                                m = re.search(r'图标\s*(\d+)/(\d+)', line)
+                                if m:
+                                    break
+                            if m:
+                                focus['done'], focus['total'] = int(m.group(1)), int(m.group(2))
+                    except Exception:
+                        pass
                 # Star 进度用已解析的 stats.done/total（若 phase 为 Star/Forks）
                 if 'Star' in str(focus.get('phase', '')) and st['stats'].get('done'):
                     focus['done'], focus['total'] = st['stats']['done'], st['stats']['total']
@@ -3531,7 +3580,8 @@ class Handler(BaseHTTPRequestHandler):
                 focus = {'kind': '', 'issues': [], 'phase': '', 'done': 0, 'total': 0}
             st['focus'] = focus
             st['sched'] = {'nextMd': _sched_state['nextMd'], 'nextStats': _sched_state['nextStats'],
-                           'nextSites': _sched_state['nextSites'], 'nextTrending': _sched_state['nextTrending']}
+                           'nextSites': _sched_state['nextSites'], 'nextTrending': _sched_state['nextTrending'],
+                           'nextIcons': _sched_state['nextIcons']}
             self._send(200, json.dumps(st, ensure_ascii=False), 'application/json; charset=utf-8')
         elif path == '/admin/api/issues':
             if not is_admin(self):
@@ -3572,7 +3622,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
             name = (parse_qs(u.query).get('name') or ['sync'])[0]
             n = min(1000, max(1, int((parse_qs(u.query).get('n') or ['200'])[0] or 200)))
-            fp = {'sync': SYNC_LOG, 'stats': STATS_LOG, 'sites': SITES_LOG, 'trending': TRENDING_LOG}.get(name, SYNC_LOG)
+            fp = {'sync': SYNC_LOG, 'stats': STATS_LOG, 'sites': SITES_LOG, 'trending': TRENDING_LOG,
+                  'icons': ICONS_LOG}.get(name, SYNC_LOG)
             lines = []
             if os.path.exists(fp):
                 try:
@@ -3632,11 +3683,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(401, json.dumps({'ok': False, 'msg': '未登录'}), 'application/json; charset=utf-8')
                 return
             cfg = load_admin_cfg()
-            for k in ('mdEnabled', 'statsEnabled', 'sitesEnabled', 'trendingEnabled'):
+            for k in ('mdEnabled', 'statsEnabled', 'sitesEnabled', 'trendingEnabled', 'iconsEnabled'):
                 if k in body:
                     cfg[k] = bool(body[k])
             bad = []
-            for k in ('mdCron', 'statsCron', 'sitesCron', 'trendingCron'):
+            for k in ('mdCron', 'statsCron', 'sitesCron', 'trendingCron', 'iconsCron'):
                 if k not in body:
                     continue
                 expr = ' '.join(str(body[k]).split())
@@ -3656,12 +3707,28 @@ class Handler(BaseHTTPRequestHandler):
             log('管理界面更新调度配置: %s' % json.dumps(cfg, ensure_ascii=False))
             self._send(200, json.dumps({'ok': True, 'config': cfg}, ensure_ascii=False),
                        'application/json; charset=utf-8')
+        elif path == '/admin/api/clear-log':
+            if not is_admin(self):
+                self._send(401, json.dumps({'ok': False, 'msg': '未登录'}), 'application/json; charset=utf-8')
+                return
+            name = str(body.get('name') or 'sync')
+            fp = {'sync': SYNC_LOG, 'stats': STATS_LOG, 'sites': SITES_LOG,
+                  'trending': TRENDING_LOG, 'icons': ICONS_LOG}.get(name, SYNC_LOG)
+            try:
+                os.makedirs(os.path.dirname(fp) or '.', exist_ok=True)
+                with open(fp, 'w', encoding='utf-8'):
+                    pass   # 以写模式打开即清空，保留文件本身
+                self._send(200, json.dumps({'ok': True, 'name': name}, ensure_ascii=False),
+                           'application/json; charset=utf-8')
+            except Exception as e:
+                self._send(200, json.dumps({'ok': False, 'msg': '清空失败: %s' % e}, ensure_ascii=False),
+                           'application/json; charset=utf-8')
         elif path == '/admin/api/stop':
             if not is_admin(self):
                 self._send(401, json.dumps({'ok': False, 'msg': '未登录'}), 'application/json; charset=utf-8')
                 return
             kind = str(body.get('kind') or '')
-            if kind not in ('sync', 'stats', 'sites', 'trending'):
+            if kind not in ('sync', 'stats', 'sites', 'trending', 'icons'):
                 self._send(400, json.dumps({'ok': False, 'msg': '未知任务类型'}),
                            'application/json; charset=utf-8')
                 return
@@ -3715,6 +3782,8 @@ class Handler(BaseHTTPRequestHandler):
                 started, msg = run_sites(['--issues', spec] if spec else [])
             elif task == 'trending':
                 started, msg = run_trending()
+            elif task == 'icons':
+                started, msg = run_icons()
             elif task == 'sync-issue':
                 spec = str(body.get('issues') or '').strip()
                 if not re.match(r'^[\d,\-]+$', spec):

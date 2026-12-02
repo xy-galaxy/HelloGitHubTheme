@@ -262,6 +262,40 @@ def icon_base(u):
     return hashlib.md5(u.encode('utf-8')).hexdigest()[:12]
 
 
+def _issue_icon_files(num):
+    """列出某一期缓存目录里已归档的图标文件名集合（webp / svg 均算）。"""
+    out = set()
+    for sub in ('webp', 'svg'):
+        d = os.path.join(ISSUES_DIR, str(num), sub)
+        try:
+            for f in os.listdir(d):
+                if RE_ICON_FILE.match(f):
+                    out.add(f)
+        except OSError:
+            continue
+    return out
+
+
+def find_incomplete_issues(items):
+    """找出图标不全的期号集合：该期任一项目的图标在本地缓存里既无 webp 也无 svg 才算缺。
+
+    按期目录（icons/<期号>/）判断，与「数据管理」里按期展示的图标数量口径一致。"""
+    url_issues = {}
+    collect_images(items, 0, None, url_issues)   # 全部期数，回填 {url: 期号}
+    by_issue = {}
+    for u, num in url_issues.items():
+        by_issue.setdefault(num, []).append(u)
+    missing = set()
+    for num, us in by_issue.items():
+        have = _issue_icon_files(num)
+        for u in us:
+            base = icon_base(u)
+            if (base + '.webp') not in have and (base + '.svg') not in have:
+                missing.add(num)
+                break
+    return missing
+
+
 def icon_sources(u):
     """同一图片的多源候选：GitHub 头像请求 64px 小图；raw 链接补 img5/main 变体与 jsdelivr 系镜像。
 
@@ -594,6 +628,8 @@ def main():
                     help='只抓图标不下载 md（用于管理界面手动补图标）')
     ap.add_argument('--issue-list', metavar='SPEC', default='',
                     help='只抓指定期数的图标，如 128 或 125-128 或 125,127（需配合 --icons-only）')
+    ap.add_argument('--icons-missing', action='store_true',
+                    help='自动检测图标不全的期数并只补抓这些期（配合 --icons-only；都齐全则直接退出）')
     args = ap.parse_args()
 
     if args.if_stale > 0 and not args.icons_only and os.path.exists(OFFLINE_JS):
@@ -659,6 +695,14 @@ def main():
                         issue_nums.add(int(part))
                     except ValueError:
                         pass
+        if args.icons_missing:
+            # 图标补抓：先算哪些期不全，只处理这些期；全齐则直接结束，不动 manifest
+            issue_nums = find_incomplete_issues(items)
+            log('图标补抓：%d 期图标不全 %s'
+                % (len(issue_nums), ','.join(str(n) for n in sorted(issue_nums)) or '无'))
+            if not issue_nums:
+                log('各期图标均已齐全，无需补抓')
+                return
         url_issues = {}
         urls = collect_images(items, args.icon_issues, issue_nums, url_issues)
         log('提取 %s 的图标 URL %d 个' %

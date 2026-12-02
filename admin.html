@@ -79,7 +79,7 @@ button{font:inherit;cursor:pointer}
   color:var(--text-2);display:grid;place-items:center;transition:.16s;text-decoration:none}
 .iconbtn:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
 .iconbtn svg{width:16px;height:16px}
-.lang-btn{font-size:12px;font-weight:700;width:34px}
+.lang-btn{font-size:12px;font-weight:700;width:34px;line-height:1}
 .content{padding:22px 26px 36px;max-width:none;flex:1;min-height:0;overflow-y:auto}
 .content{scrollbar-width:thin;scrollbar-color:var(--border-2) transparent}
 .content::-webkit-scrollbar{width:9px;height:9px}
@@ -177,12 +177,12 @@ button{font:inherit;cursor:pointer}
 .btn.pri:hover{background:var(--accent-2);border-color:var(--accent-2);color:#fff}
 .btn.warn{color:var(--warn)}
 .btn.warn:hover{border-color:var(--warn);color:var(--warn);background:rgba(217,119,6,.08)}
-/* 按钮 loading：隐藏原 svg/文字前置旋转图标 */
+/* 按钮 loading：隐藏原 svg，在文字左侧插入与字号等大的旋转圆环 */
 .btn.is-loading{pointer-events:none;opacity:.75}
 .btn.is-loading>svg{display:none}
-.btn.is-loading:before{content:"";display:inline-block;width:13px;height:13px;flex:none;
-  border:2px solid currentColor;border-top-color:transparent;border-radius:50%;animation:spin .7s linear infinite}
-.btn.mini.is-loading:before{width:11px;height:11px;border-width:2px}
+.btn.is-loading:before{content:"";display:inline-block;width:1em;height:1em;flex:none;
+  border:1.5px solid currentColor;border-top-color:transparent;border-radius:50%;animation:spin .7s linear infinite}
+.btn.is-loading:disabled{opacity:.8;cursor:progress}
 .btn.danger{color:var(--err)}
 .btn.danger:hover{border-color:var(--err);color:var(--err);background:rgba(220,38,38,.08)}
 .op-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
@@ -198,7 +198,7 @@ button{font:inherit;cursor:pointer}
 .sched-info .t{font-size:13px;font-weight:600;margin-bottom:3px}
 .sched-info .d{font-size:11.5px;color:var(--muted)}
 .sched-ctl{display:flex;align-items:center;gap:9px}
-.btn.sched-btn{height:30px;padding:0 11px;font-size:12px;border-radius:var(--r-sm);gap:0}
+.btn.sched-btn{height:30px;padding:0 11px;font-size:12px;border-radius:var(--r-sm);gap:6px}
 .btn.sched-btn:disabled{opacity:.4;pointer-events:none}
 .cron-btn{display:inline-flex;align-items:center;justify-content:flex-start;gap:7px;padding:7px 10px 7px 11px;
   border:1px solid var(--border);border-radius:var(--r-sm);background:var(--bg);color:var(--text);
@@ -478,7 +478,7 @@ html.dark #login{background:linear-gradient(135deg,#0b1220 0%,#111c2e 100%)}
     <header class="topbar">
       <div class="crumb"><span data-i18n="console">控制台</span> <span>/</span> <b id="crumb">概览</b></div>
       <div class="top-actions">
-        <a class="iconbtn home" href="/" target="_blank" title="官网首页">
+        <a class="iconbtn home" href="/" title="官网首页">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 10l9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg>
         </a>
         <button class="iconbtn" id="themeBtn" title="切换主题" onclick="toggleTheme()">
@@ -569,7 +569,7 @@ html.dark #login{background:linear-gradient(135deg,#0b1220 0%,#111c2e 100%)}
           <div class="card">
             <div class="card-h"><h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2l3 6 6 .9-4.5 4.4 1 6.2L12 16.5 6.5 19.5l1-6.2L3 8.9 9 8z"/></svg><span data-i18n="statsSnapshot">Star / Forks 快照</span></h2><span class="hint">update_gh_stats.py</span></div>
             <div class="status-row">
-              <div class="status-ico blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 2v6h-6M3 12a9 9 0 0 1 15-6.7L21 8"/></svg></div>
+              <div class="status-ico blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 2v6h-6M3 12a9 9 0 0 1 15-6.7L21 8M3 22v-6h6M21 12a9 9 0 0 1-15 6.7L3 16"/></svg></div>
               <div class="status-main"><div class="t" id="ovStatsTask" data-i18n="fetchTask">全量抓取任务</div><div class="d" id="ovStatsDetail">—</div><div class="prog" id="statsProg" hidden><i id="statsProgBar"></i></div></div>
               <span class="pill" id="ovStatsPill">—</span>
             </div>
@@ -608,7 +608,7 @@ html.dark #login{background:linear-gradient(135deg,#0b1220 0%,#111c2e 100%)}
             </button>
             <span class="dm-batch hidden" id="dmBatch">
               <button class="btn danger dm-sync-top" id="bmDel" onclick="dmOpenBatchDel(event)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg><span data-i18n="bmDel">批量删除</span></button>
-              <button class="btn dm-sync-top" id="bmIcons" onclick="dmBatchOp('icons')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 2v6h-6M3 12a9 9 0 0 1 15-6.7L21 8"/></svg><span data-i18n="bmIcons">批量同步图标</span></button>
+              <button class="btn dm-sync-top" id="bmIcons" onclick="dmBatchOp('icons')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 2v6h-6M3 12a9 9 0 0 1 15-6.7L21 8M3 22v-6h6M21 12a9 9 0 0 1-15 6.7L3 16"/></svg><span data-i18n="bmIcons">批量同步图标</span></button>
               <button class="btn dm-sync-top" id="bmStars" onclick="dmBatchOp('stars')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2l3 6 6 .9-4.5 4.4 1 6.2L12 16.5 6.5 19.5l1-6.2L3 8.9 9 8z"/></svg><span data-i18n="bmStars">批量同步Star</span></button>
             </span>
           </div>
@@ -625,20 +625,30 @@ html.dark #login{background:linear-gradient(135deg,#0b1220 0%,#111c2e 100%)}
         <div class="card">
           <div class="card-h"><h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg><span data-i18n="navSchedule">定时任务</span></h2><span class="hint" data-i18n="cronHint">标准 cron 表达式：分 时 日 月 周 · 改动即时生效</span></div>
           <div class="sched-item">
-            <div class="sched-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 2v6h-6M3 12a9 9 0 0 1 15-6.7L21 8"/></svg></div>
+            <div class="sched-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 2v6h-6M3 12a9 9 0 0 1 15-6.7L21 8M3 22v-6h6M21 12a9 9 0 0 1-15 6.7L3 16"/></svg></div>
             <div class="sched-info"><div class="t" data-i18n="cronMd">md 数据同步</div><div class="d"><span data-i18n="cronMdDesc">检查 GitHub 更新，无变化时自动跳过；每天 09:00 / 18:00</span> · <span id="sNextMd">—</span></div></div>
             <div class="sched-ctl">
-              <button class="btn sched-btn" onclick="runNow('md')" data-i18n="runNow">立即执行</button>
+              <button class="btn sched-btn" id="runBtnMd" onclick="runNow('md')" data-i18n="runNow">立即执行</button>
               <button class="btn sched-btn danger" id="stopNowMd" onclick="stopTask('sync')" disabled data-i18n="stopNow">终止执行</button>
               <button class="cron-btn" id="mdCron" onclick="openCron('md')" title="点击配置 cron"><span id="mdCronText">0 9,18 * * *</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
               <label class="switch"><input type="checkbox" id="mdOn" onchange="queueSave()"><i></i></label>
             </div>
           </div>
           <div class="sched-item">
+            <div class="sched-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg></div>
+            <div class="sched-info"><div class="t" data-i18n="cronIcons">图标补抓</div><div class="d"><span data-i18n="cronIconsDesc">检查各期图标缓存，只补抓图标不全的期（已齐全的自动跳过）；每天 04:00 / 22:00</span> · <span id="sNextIcons">—</span></div></div>
+            <div class="sched-ctl">
+              <button class="btn sched-btn" id="runBtnIcons" onclick="runNow('icons')" data-i18n="runNow">立即执行</button>
+              <button class="btn sched-btn danger" id="stopNowIcons" onclick="stopTask('icons')" disabled data-i18n="stopNow">终止执行</button>
+              <button class="cron-btn" id="iconsCron" onclick="openCron('icons')" title="点击配置 cron"><span id="iconsCronText">0 4,22 * * *</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
+              <label class="switch"><input type="checkbox" id="iconsOn" onchange="queueSave()"><i></i></label>
+            </div>
+          </div>
+          <div class="sched-item">
             <div class="sched-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2l3 6 6 .9-4.5 4.4 1 6.2L12 16.5 6.5 19.5l1-6.2L3 8.9 9 8z"/></svg></div>
             <div class="sched-info"><div class="t" data-i18n="cronStats">Star / Forks 抓取</div><div class="d"><span data-i18n="cronStatsDesc">全量更新统计，约 25~40 分钟</span> · <span id="sNextStats">—</span></div></div>
             <div class="sched-ctl">
-              <button class="btn sched-btn" onclick="runNow('stats')" data-i18n="runNow">立即执行</button>
+              <button class="btn sched-btn" id="runBtnStats" onclick="runNow('stats')" data-i18n="runNow">立即执行</button>
               <button class="btn sched-btn danger" id="stopNowStats" onclick="stopTask('stats')" disabled data-i18n="stopNow">终止执行</button>
               <button class="cron-btn" id="statsCron" onclick="openCron('stats')" title="点击配置 cron"><span id="statsCronText">0 3,12 * * *</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
               <label class="switch"><input type="checkbox" id="statsOn" onchange="queueSave()"><i></i></label>
@@ -648,7 +658,7 @@ html.dark #login{background:linear-gradient(135deg,#0b1220 0%,#111c2e 100%)}
             <div class="sched-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg></div>
             <div class="sched-info"><div class="t" data-i18n="cronSites">项目官网同步</div><div class="d"><span data-i18n="cronSitesDesc">每 2 小时补齐还没抓官网的项目（GitHub About 里的 Website），已同步过的自动跳过</span> · <span id="sNextSites">—</span></div></div>
             <div class="sched-ctl">
-              <button class="btn sched-btn" onclick="runNow('sites')" data-i18n="runNow">立即执行</button>
+              <button class="btn sched-btn" id="runBtnSites" onclick="runNow('sites')" data-i18n="runNow">立即执行</button>
               <button class="btn sched-btn danger" id="stopNowSites" onclick="stopTask('sites')" disabled data-i18n="stopNow">终止执行</button>
               <button class="cron-btn" id="sitesCron" onclick="openCron('sites')" title="点击配置 cron"><span id="sitesCronText">0 */2 * * *</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
               <label class="switch"><input type="checkbox" id="sitesOn" onchange="queueSave()"><i></i></label>
@@ -658,7 +668,7 @@ html.dark #login{background:linear-gradient(135deg,#0b1220 0%,#111c2e 100%)}
             <div class="sched-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 3v18h18M7 13l4-8 3 5 2-3 4 6"/></svg></div>
             <div class="sched-info"><div class="t" data-i18n="cronTrending">GitHub Trending 榜单</div><div class="d"><span data-i18n="cronTrendingDesc">每小时抓取日/周/月榜（github.com/trending），共 3 个页面</span> · <span id="sNextTrending">—</span></div></div>
             <div class="sched-ctl">
-              <button class="btn sched-btn" onclick="runNow('trending')" data-i18n="runNow">立即执行</button>
+              <button class="btn sched-btn" id="runBtnTrending" onclick="runNow('trending')" data-i18n="runNow">立即执行</button>
               <button class="btn sched-btn danger" id="stopNowTrending" onclick="stopTask('trending')" disabled data-i18n="stopNow">终止执行</button>
               <button class="cron-btn" id="trendingCron" onclick="openCron('trending')" title="点击配置 cron"><span id="trendingCronText">0 * * * *</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
               <label class="switch"><input type="checkbox" id="trendingOn" onchange="queueSave()"><i></i></label>
@@ -674,13 +684,17 @@ html.dark #login{background:linear-gradient(135deg,#0b1220 0%,#111c2e 100%)}
             <div class="tabs">
               <button class="on" data-log="sync" onclick="switchLog(this)" data-i18n="logSync">同步日志</button>
               <button data-log="stats" onclick="switchLog(this)" data-i18n="logStats">Star / Forks 日志</button>
+              <button data-log="icons" onclick="switchLog(this)" data-i18n="logIcons">图标补抓日志</button>
             </div>
             <div style="display:flex;align-items:center;gap:12px">
               <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2);cursor:pointer">
                 <input type="checkbox" id="autoLog" checked style="accent-color:var(--accent)"><span data-i18n="autoRefresh">自动刷新</span>
               </label>
               <button class="btn" style="padding:6px 11px;font-size:12px" onclick="pollLog()">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 2v6h-6M3 12a9 9 0 0 1 15-6.7L21 8"/></svg><span data-i18n="refresh">刷新</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 2v6h-6M3 12a9 9 0 0 1 15-6.7L21 8M3 22v-6h6M21 12a9 9 0 0 1-15 6.7L3 16"/></svg><span data-i18n="refresh">刷新</span>
+              </button>
+              <button class="btn danger" style="padding:6px 11px;font-size:12px" onclick="clearLog()" title="清空当前日志文件">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg><span data-i18n="clearLog">清空日志</span>
               </button>
             </div>
           </div>
@@ -780,13 +794,15 @@ const I18N={
     cronStats:'Star / Forks 抓取',cronStatsDesc:'全量更新统计，约 25~40 分钟',
     cronSites:'项目官网同步',cronSitesDesc:'每 2 小时补齐还没抓官网的项目（GitHub About 里的 Website），已同步过的自动跳过',
     cronTrending:'GitHub Trending 榜单',cronTrendingDesc:'每小时抓取日/周/月榜（github.com/trending），共 3 个页面',
+    cronIcons:'图标补抓',cronIconsDesc:'检查各期图标缓存，只补抓图标不全的期（已齐全的自动跳过）；每天 04:00 / 22:00',
     discard:'放弃修改',save:'保存配置',
     issueTitle:'数据管理',issueHint:'查看并管理 md / 图标 / Star 缓存',
     totalIssues:'共',complete:'完整',iconLabel:'图标',starLabel:'Star',
     inputIssue:'如 125-128',fillIcon:'补图标',fillStar:'补 Star',
     issueLoading:'正在读取期数数据…',issueNone:'暂无数据',issueFail:'读取失败',
     dmAllIssues:'全部期数',dmSyncData:'同步数据',bmDel:'批量删除',bmIcons:'批量同步图标',bmStars:'批量同步Star',confirm:'确认',dmAllFiles:'全部文件',dmDelIcons:'图标',dmDelSites:'官网',
-    logSync:'同步日志',logStats:'Star / Forks 日志',autoRefresh:'自动刷新',refresh:'刷新',
+    logSync:'同步日志',logStats:'Star / Forks 日志',logIcons:'图标补抓日志',autoRefresh:'自动刷新',refresh:'刷新',clearLog:'清空日志',
+    clearLogConfirm:'确定清空当前日志？清空后无法恢复。',clearLogDone:'日志已清空',clearLogFail:'清空失败',
     lines:'行',showLines:'显示最近 300 行',noLog:'（暂无日志）',logLoading:'正在加载日志…',
     modalCron:'Cron 表达式生成器',cronResult:'表达式结果',cronCopy:'复制表达式',cronNext5:'最近5次运行时间：',
     cancel:'取消',apply:'应用',
@@ -817,13 +833,15 @@ const I18N={
     cronStats:'Star / Forks fetch',cronStatsDesc:'Full stats update, ~25-40 min',
     cronSites:'Official sites sync',cronSitesDesc:'Every 2 hours fill in missing project websites (GitHub About → Website); already synced ones are skipped',
     cronTrending:'GitHub Trending',cronTrendingDesc:'Hourly fetch of daily/weekly/monthly boards (github.com/trending), 3 pages per run',
+    cronIcons:'Icon Backfill',cronIconsDesc:'Scan every issue and backfill only the ones with missing icons (complete ones are skipped); daily 04:00 / 22:00',
     discard:'Discard',save:'Save',
     issueTitle:'Data',issueHint:'View & manage md / icons / Star cache',
     totalIssues:'Total',complete:'Complete',iconLabel:'Icons',starLabel:'Star',
     inputIssue:'e.g. 125-128',fillIcon:'Fill Icons',fillStar:'Fill Star',
     issueLoading:'Loading issues…',issueNone:'No data',issueFail:'Load failed',
     dmAllIssues:'All issues',dmSyncData:'Sync Data',bmDel:'Batch Delete',bmIcons:'Batch Sync Icons',bmStars:'Batch Sync Star',confirm:'Confirm',dmAllFiles:'All files',dmDelIcons:'Icons',dmDelSites:'Websites',
-    logSync:'Sync Log',logStats:'Star / Forks Log',autoRefresh:'Auto refresh',refresh:'Refresh',
+    logSync:'Sync Log',logStats:'Star / Forks Log',logIcons:'Icon Backfill Log',autoRefresh:'Auto refresh',refresh:'Refresh',clearLog:'Clear Log',
+    clearLogConfirm:'Clear the current log file? This cannot be undone.',clearLogDone:'Log cleared',clearLogFail:'Clear failed',
     lines:'lines',showLines:'Last 300 lines',noLog:'(No logs)',logLoading:'Loading logs…',
     modalCron:'Cron Generator',cronResult:'Expression Result',cronCopy:'Copy Expression',cronNext5:'Next 5 runs:',
     cancel:'Cancel',apply:'Apply',
@@ -857,11 +875,20 @@ function toggleLang(){lang=lang==='zh'?'en':'zh';localStorage.setItem('hg-lang',
 
 /* ---------- 终止任务 ---------- */
 /* 定时任务卡片：立即执行（终止按钮在任务运行时才可用，状态由 pollStatus 驱动） */
-function runNow(kind){
-  if(kind==='md')run('md');
-  else if(kind==='stats')run('stats');
-  else if(kind==='trending')run('trending');
-  else run('sites');
+const SCHED_RUN_BTNS={md:'runBtnMd',icons:'runBtnIcons',stats:'runBtnStats',sites:'runBtnSites',trending:'runBtnTrending'};
+function setRunBtn(kind,on){
+  const b=$(SCHED_RUN_BTNS[kind]);if(!b)return;
+  b.classList.toggle('is-loading',!!on);
+  b.disabled=!!on;
+  b.setAttribute('aria-busy',on?'true':'false');
+}
+async function runNow(kind){
+  const btn=$(SCHED_RUN_BTNS[kind]);
+  if(!btn||btn.disabled)return;
+  setRunBtn(kind,true);            // 点击瞬间就上 loading + 禁用，避免连点
+  const ok=await run(kind);
+  if(!ok)setRunBtn(kind,false);    // 启动失败（如互斥任务在跑）立刻复原
+  else setTimeout(pollStatus,500); // 交给 pollStatus 按真实运行状态收尾
 }
 async function stopTask(kind){
   try{
@@ -1040,6 +1067,7 @@ async function pollStatus(){
   $('sNextStats').textContent=fmtNext(st.sched.nextStats);
   if($('sNextSites'))$('sNextSites').textContent=fmtNext(st.sched.nextSites);
   if($('sNextTrending'))$('sNextTrending').textContent=fmtNext(st.sched.nextTrending);
+  if($('sNextIcons'))$('sNextIcons').textContent=fmtNext(st.sched.nextIcons);
 
   // 数据管理页：终止按钮仅在对应任务运行中显示；同步按钮运行期间持续 loading
   $('dmStopSync').classList.toggle('hidden',!st.running);
@@ -1051,6 +1079,13 @@ async function pollStatus(){
   if($('stopNowStats'))$('stopNowStats').disabled=!(st.stats&&st.stats.running);
   if($('stopNowSites'))$('stopNowSites').disabled=!(st.sites&&st.sites.running);
   if($('stopNowTrending'))$('stopNowTrending').disabled=!(st.trending&&st.trending.running);
+  if($('stopNowIcons'))$('stopNowIcons').disabled=!(st.icons&&st.icons.running);
+  // 调度页：立即执行按钮跟随真实运行状态显示 loading 并禁用（含定时自动触发）
+  setRunBtn('md',!!st.running);
+  setRunBtn('stats',!!(st.stats&&st.stats.running));
+  setRunBtn('sites',!!(st.sites&&st.sites.running));
+  setRunBtn('trending',!!(st.trending&&st.trending.running));
+  setRunBtn('icons',!!(st.icons&&st.icons.running));
   btnLoading($('dmSyncBtn'),st.running);
 }
 async function pollLog(){
@@ -1067,13 +1102,23 @@ async function pollLog(){
                .replace(/(开始|同步|抓取|启动|触发)/g,'<span class="run">$1</span>');
       return '<div class="line">'+(m?'<span class="ts">'+esc(m[1])+'</span>':'')+body+'</div>';
     }).join(''):'<span class="log-empty">'+t('noLog')+'</span>';
-    $('logMeta').textContent=j.lines.length+' '+t('lines')+' · '+(curLog==='sync'?'data/sync.log':'data/stats.log');
+    $('logMeta').textContent=j.lines.length+' '+t('lines')+' · data/'+curLog+'.log';
     if(atBottom)box.scrollTop=box.scrollHeight;
   }catch(e){}
 }
 function switchLog(btn){
   document.querySelectorAll('[data-log]').forEach(b=>b.classList.remove('on'));
   btn.classList.add('on');curLog=btn.dataset.log;pollLog();
+}
+async function clearLog(){
+  if(!authed)return;
+  const ok=await askConfirm(t('clearLogConfirm'),t('clearLog'));
+  if(!ok)return;
+  try{
+    const j=await api('/admin/api/clear-log',{method:'POST',body:JSON.stringify({name:curLog})});
+    toast(j.ok?t('clearLogDone'):(j.msg||t('clearLogFail')));
+    pollLog();
+  }catch(e){toast(t('clearLogFail'))}
 }
 
 /* ---------- 手动操作 ---------- */
@@ -1412,10 +1457,17 @@ function cronExpr(){return CRON_KEYS.map(cronFieldExpr).join(' ')}
 
 function openCron(target){
   cronTarget=target;
-  const expr=target==='md'?$('mdCronText').textContent:(target==='sites'?$('sitesCronText').textContent:(target==='trending'?$('trendingCronText').textContent:$('statsCronText').textContent));
+  const M={
+    md:['mdCronText',['md 数据同步','md data sync']],
+    icons:['iconsCronText',['图标补抓','Icon backfill']],
+    stats:['statsCronText',['Star/Forks 抓取','Star/Forks fetch']],
+    sites:['sitesCronText',['项目官网同步','Official sites sync']],
+    trending:['trendingCronText',['GitHub Trending 榜单','GitHub Trending']],
+  };
+  const m=M[target]||M.stats;
+  const expr=$(m[0]).textContent;
   cronCfg=cronParse(expr);cronCur='min';
-  const ttl=target==='md'?(lang==='en'?'md data sync':'md 数据同步'):(target==='sites'?(lang==='en'?'Official sites sync':'项目官网同步'):(target==='trending'?(lang==='en'?'GitHub Trending':'GitHub Trending 榜单'):(lang==='en'?'Star/Forks fetch':'Star/Forks 抓取')));
-  $('cronTitle').textContent=ttl+' · Cron';
+  $('cronTitle').textContent=m[1][lang==='en'?1:0]+' · Cron';
   cronRenderQuote();cronRender();
   $('cronExprInput').value=expr;cronRenderNext();
   $('cronModal').classList.remove('hidden');
@@ -1532,6 +1584,7 @@ function applyCron(){
   const expr=$('cronExprInput').value.trim(),p=expr.split(/\s+/);
   if(p.length!==5){toast(lang==='en'?'Cron needs 5 fields':'cron 表达式需为 5 段（分 时 日 月 周）');return}
   if(cronTarget==='md')$('mdCronText').textContent=expr;
+  else if(cronTarget==='icons')$('iconsCronText').textContent=expr;
   else if(cronTarget==='sites')$('sitesCronText').textContent=expr;
   else if(cronTarget==='trending')$('trendingCronText').textContent=expr;
   else $('statsCronText').textContent=expr;
@@ -1545,12 +1598,13 @@ function fillCfg(c){
   $('statsCronText').textContent=c.statsCron||'0 3,12 * * *';$('statsOn').checked=c.statsEnabled;
   $('sitesCronText').textContent=c.sitesCron||'0 */2 * * *';$('sitesOn').checked=c.sitesEnabled!==false;
   $('trendingCronText').textContent=c.trendingCron||'0 * * * *';$('trendingOn').checked=c.trendingEnabled!==false;
+  $('iconsCronText').textContent=c.iconsCron||'0 4,22 * * *';$('iconsOn').checked=c.iconsEnabled!==false;
   cronBtnTitle();
 }
 async function loadCfg(){try{const j=await api('/admin/api/config');fillCfg(j.config)}catch(e){}}
 /* cron 按钮 hover 提示显示完整表达式（按钮定宽，超长时会省略） */
 function cronBtnTitle(){
-  [['mdCron','mdCronText'],['statsCron','statsCronText'],['sitesCron','sitesCronText'],['trendingCron','trendingCronText']]
+  [['mdCron','mdCronText'],['statsCron','statsCronText'],['sitesCron','sitesCronText'],['trendingCron','trendingCronText'],['iconsCron','iconsCronText']]
     .forEach(p=>{const b=$(p[0]),tx=$(p[1]);if(b&&tx)b.title=(lang==='en'?'Click to edit cron: ':'点击配置 cron：')+tx.textContent.trim()});
 }
 let _saveTimer=null;
@@ -1560,9 +1614,10 @@ async function saveCfg(){
   const body={mdEnabled:$('mdOn').checked,mdCron:$('mdCronText').textContent.trim(),
     statsEnabled:$('statsOn').checked,statsCron:$('statsCronText').textContent.trim(),
     sitesEnabled:$('sitesOn').checked,sitesCron:$('sitesCronText').textContent.trim(),
-    trendingEnabled:$('trendingOn').checked,trendingCron:$('trendingCronText').textContent.trim()};
+    trendingEnabled:$('trendingOn').checked,trendingCron:$('trendingCronText').textContent.trim(),
+    iconsEnabled:$('iconsOn').checked,iconsCron:$('iconsCronText').textContent.trim()};
   const bad=[];
-  [['md',body.mdCron],['stats',body.statsCron],['sites',body.sitesCron],['trending',body.trendingCron]]
+  [['md',body.mdCron],['stats',body.statsCron],['sites',body.sitesCron],['trending',body.trendingCron],['icons',body.iconsCron]]
     .forEach(x=>{if(x[1].split(/\s+/).length!==5)bad.push(x[0])});
   if(bad.length){toast((lang==='en'?'Cron needs 5 fields: ':'cron 需为 5 段（分 时 日 月 周）：')+bad.join(', '));return}
   try{

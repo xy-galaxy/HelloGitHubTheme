@@ -31,3 +31,7 @@ PATH=/usr/local/bin:/usr/bin:/bin
 # 5) 项目官网同步（GitHub About → Website）：每 2 小时补齐一次
 #    已抓过的仓库（含「没有官网」的空结果）会跳过，命中 API 限额自动停、下次续跑
 0 */2 * * * cd /path/to/HelloGitHubTheme && /usr/bin/python3 scripts/fetch_sites.py >> data/sites.log 2>&1
+
+# 6) 图标补抓：每天 04:00 与 22:00 检查各期图标缓存，只补抓不全的期（都齐全则秒退）
+#    已存在的图标直接跳过（幂等、可断点续跑），下载失败的 URL 落 identicon 兜底
+0 4,22 * * * cd /path/to/HelloGitHubTheme && /usr/bin/python3 scripts/fetch_offline.py --icons-only --icon-issues 0 --icons-missing >> data/icons.log 2>&1

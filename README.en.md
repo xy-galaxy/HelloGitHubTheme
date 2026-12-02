@@ -104,11 +104,12 @@ Endpoints:
 
 ## Scheduled tasks
 
-Four jobs run inside the built-in scheduler — no external crontab needed. Times and switches are editable in `/admin` → Scheduled tasks, applied immediately.
+Five jobs run inside the built-in scheduler — no external crontab needed. Times and switches are editable in `/admin` → Scheduled tasks, applied immediately.
 
 | Job | Default schedule | What it does |
 | --- | --- | --- |
 | Markdown sync | Daily 09:00 / 18:00 | Detects new issues, downloads only files whose sha changed |
+| Icon backfill | Daily 04:00 / 22:00 | Scans per-issue icon caches, refetches only incomplete issues, exits at once when all are complete |
 | Star / Forks | Daily 03:00 / 12:00 | Full refresh, roughly 25–40 minutes, resumable |
 | Project websites | Every 2 hours | Incremental top-up, skips what is already cached |
 | GitHub trending | Hourly | Three pages (daily / weekly / monthly), three requests total |
